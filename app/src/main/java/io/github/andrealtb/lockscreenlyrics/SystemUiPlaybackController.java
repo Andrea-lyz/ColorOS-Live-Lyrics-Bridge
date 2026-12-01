@@ -25,8 +25,8 @@ import java.util.List;
  *
  * <p>E-5b (plan §15.8.12): this class is also the only writer of the playback clock, the
  * track-reset guard and the seedling active-line hint. The entry class still decides what a
- * PlaybackState means (stale / restart / smoothing / jump) and runs the side effects; it then
- * commits the clock here in the order it used to assign the fields inline.
+ * PlaybackState means (stale / restart / jump) and runs the side effects; small corrections are
+ * slewed in by {@link #commitPlaybackState}.
  */
 final class SystemUiPlaybackController {
     /** What the controller hands to, or asks of, the rest of the SystemUI runtime. */
@@ -49,8 +49,13 @@ final class SystemUiPlaybackController {
     private long nextSystemUiPlaybackControllerEpoch;
     private volatile long lastPlaybackControllerDiscoveryElapsedMs = -1L;
     private volatile String lastPlaybackControllerDiscoveryPackage = "";
+    final Object playbackClockLock = new Object();
     volatile long lastComputedPositionMs = -1L;
     volatile long lastComputedPositionElapsedMs = -1L;
+    /** Correction (signed ms) still being slewed into the playing clock from its anchor. */
+    private volatile long clockSlewMs;
+    /** The anchor was invented by a track reset, not read from the player. */
+    private volatile boolean clockAnchorSynthetic;
     volatile long lastSeedlingActiveLineTimeMs = -1L;
     volatile long lastSeedlingActiveLineObservedAtMs = -1L;
     private volatile long lastSeedlingPlaybackStateLogAt;
@@ -298,30 +303,50 @@ final class SystemUiPlaybackController {
     }
 
     // ---- E-5b: playback clock, track-reset guard and seedling hint (single writer) ----
+    // SystemUI reaches these from the main thread and from its lyric-loader thread. Every write,
+    // and every read-modify-write a caller makes across them, holds playbackClockLock; the draw
+    // path reads the volatile fields without it.
 
     void setPlaybackClockTrackKey(String trackKey) {
-        playbackClockTrackKey = trackKey;
+        synchronized (playbackClockLock) {
+            playbackClockTrackKey = trackKey;
+        }
     }
 
-    void clearPlaybackClockTrackKey() {
-        playbackClockTrackKey = "";
+    /**
+     * Track reset: the payload binding is dropped and the visual clock restarts at 0 on a
+     * synthetic anchor, running only if playback was running; the stale-position guard is armed.
+     */
+    void resetClockForTrackChange(long now) {
+        synchronized (playbackClockLock) {
+            playbackClockTrackKey = "";
+            clearSeedlingActiveLyricHint();
+            lastComputedPositionMs = 0L;
+            lastComputedPositionElapsedMs = lastPlaybackIsPlaying ? now : -1L;
+            clockSlewMs = 0L;
+            clockAnchorSynthetic = true;
+            lyricTrackPositionResetGuardStartedAtElapsedMs = now;
+            lyricTrackPositionResetGuardUntilElapsedMs =
+                    now + SYSTEMUI_TRACK_RESET_POSITION_GUARD_MS;
+        }
     }
 
-    /** Track reset: the visual clock restarts at 0, running only if playback was running. */
-    void resetPlaybackPosition(long now) {
-        lastComputedPositionMs = 0L;
-        lastComputedPositionElapsedMs = lastPlaybackIsPlaying
-                ? now
-                : -1L;
-    }
-
-    void startTrackResetGuard(long now) {
-        lyricTrackPositionResetGuardStartedAtElapsedMs = now;
-    }
-
-    void armTrackResetGuard(long now) {
-        lyricTrackPositionResetGuardUntilElapsedMs =
-                now + SYSTEMUI_TRACK_RESET_POSITION_GUARD_MS;
+    /** The clock at {@code now}, including any correction still being slewed in; -1 if unset. */
+    long clockPositionAt(long now) {
+        long base = lastComputedPositionMs;
+        long anchoredAt = lastComputedPositionElapsedMs;
+        if (base < 0L) {
+            return -1L;
+        }
+        if (!lastPlaybackIsPlaying || anchoredAt < 0L || now < anchoredAt) {
+            return base;
+        }
+        return Math.max(0L, LockscreenIntegrationPolicy.slewedPlayingPosition(
+                base,
+                now - anchoredAt,
+                lastPlaybackSpeed,
+                clockSlewMs,
+                LyricTimingTuningConstants.LyricGeneral.PLAYBACK_CLOCK_SLEW_RATE));
     }
 
     /** Throttles the track-reset log to one line per 1.5 s; true when this call may log. */
@@ -335,30 +360,71 @@ final class SystemUiPlaybackController {
 
     /** A stale position after a track reset: keep play state and speed, pin the clock to 0. */
     void commitStalePlaybackState(int state, float speed, long now) {
-        lastPlaybackIsPlaying = isPlaybackStateInMotion(state) && isFiniteNonZero(speed);
-        lastPlaybackSpeed = isFiniteNonZero(speed) ? speed : 0f;
-        lastComputedPositionMs = 0L;
-        lastComputedPositionElapsedMs = now;
-        lastSystemUiPlaybackState = state;
+        synchronized (playbackClockLock) {
+            lastPlaybackIsPlaying = isPlaybackStateInMotion(state) && isFiniteNonZero(speed);
+            lastPlaybackSpeed = isFiniteNonZero(speed) ? speed : 0f;
+            lastComputedPositionMs = 0L;
+            lastComputedPositionElapsedMs = now;
+            clockSlewMs = 0L;
+            clockAnchorSynthetic = true;
+            lastSystemUiPlaybackState = state;
+        }
     }
 
-    /** Commits an accepted PlaybackState (positions already smoothed by the caller). */
-    void commitPlaybackState(int state, float speed, long computedPosition, long nextPosition) {
-        if (isPlaybackStateInMotion(state) && isFiniteNonZero(speed) && computedPosition >= 0) {
-            lastPlaybackIsPlaying = true;
-            lastPlaybackSpeed = speed;
-            lastComputedPositionMs = computedPosition;
-            lastComputedPositionElapsedMs = SystemClock.elapsedRealtime();
-        } else if (state >= 0) {
-            lastPlaybackIsPlaying = false;
-            lastPlaybackSpeed = speed;
-            lastComputedPositionMs = nextPosition;
-            lastComputedPositionElapsedMs = -1L;
-        } else if (computedPosition >= 0) {
-            lastComputedPositionMs = computedPosition;
-            lastComputedPositionElapsedMs = SystemClock.elapsedRealtime();
+    /**
+     * Commits an accepted PlaybackState and returns the anchor the clock now runs from. While the
+     * same track keeps playing, a correction inside the small-correction band keeps the local
+     * clock as the anchor so coarse player anchors cannot step it or flip the row back, and the
+     * difference is slewed in; the former hold dropped it, which kept an offset of up to 600 ms
+     * until the next pause or track change. The first real anchor after a track reset is taken as
+     * is.
+     *
+     * @param syntheticAnchor the candidate was invented for a track change (not read from the
+     *         player), so the next real anchor must not be measured against it either
+     */
+    long commitPlaybackState(
+            int state,
+            float speed,
+            long previousPosition,
+            long candidatePosition,
+            long nextPosition,
+            boolean syntheticAnchor) {
+        synchronized (playbackClockLock) {
+            long computedPosition = LockscreenIntegrationPolicy.playingClockAnchor(
+                    lastSystemUiPlaybackState,
+                    state,
+                    previousPosition,
+                    candidatePosition,
+                    LyricTimingTuningConstants.LyricGeneral.PLAYBACK_SMALL_CORRECTION_MS,
+                    clockAnchorSynthetic);
+            long slew = 0L;
+            if (isPlaybackStateInMotion(state) && isFiniteNonZero(speed) && computedPosition >= 0) {
+                slew = candidatePosition - computedPosition;
+                lastPlaybackIsPlaying = true;
+                lastPlaybackSpeed = speed;
+                lastComputedPositionMs = computedPosition;
+                lastComputedPositionElapsedMs = SystemClock.elapsedRealtime();
+            } else if (state >= 0) {
+                lastPlaybackIsPlaying = false;
+                lastPlaybackSpeed = speed;
+                lastComputedPositionMs = nextPosition;
+                lastComputedPositionElapsedMs = -1L;
+            } else if (computedPosition >= 0) {
+                lastComputedPositionMs = computedPosition;
+                lastComputedPositionElapsedMs = SystemClock.elapsedRealtime();
+            }
+            clockSlewMs = slew;
+            clockAnchorSynthetic = syntheticAnchor;
+            lastSystemUiPlaybackState = state;
+            if (slew != 0L) {
+                info(BridgeDebugArea.MEDIA, BridgeEvents.DETAIL,
+                        "Slewing small playback clock correction, previousPosition="
+                                + previousPosition
+                                + ", rawPosition=" + candidatePosition
+                                + ", slewMs=" + slew);
+            }
+            return computedPosition;
         }
-        lastSystemUiPlaybackState = state;
     }
 
     void noteSeedlingActiveLine(long lineTimeMs, long observedAtMs) {
@@ -367,14 +433,16 @@ final class SystemUiPlaybackController {
     }
 
     void extendLyricTrackPositionResetGuard() {
-        long now = SystemClock.elapsedRealtime();
-        if (lyricTrackPositionResetGuardStartedAtElapsedMs < 0L
-                || now > lyricTrackPositionResetGuardUntilElapsedMs) {
-            lyricTrackPositionResetGuardStartedAtElapsedMs = now;
+        synchronized (playbackClockLock) {
+            long now = SystemClock.elapsedRealtime();
+            if (lyricTrackPositionResetGuardStartedAtElapsedMs < 0L
+                    || now > lyricTrackPositionResetGuardUntilElapsedMs) {
+                lyricTrackPositionResetGuardStartedAtElapsedMs = now;
+            }
+            lyricTrackPositionResetGuardUntilElapsedMs = Math.max(
+                    lyricTrackPositionResetGuardUntilElapsedMs,
+                    now + SYSTEMUI_TRACK_RESET_POSITION_GUARD_MS);
         }
-        lyricTrackPositionResetGuardUntilElapsedMs = Math.max(
-                lyricTrackPositionResetGuardUntilElapsedMs,
-                now + SYSTEMUI_TRACK_RESET_POSITION_GUARD_MS);
     }
 
     boolean shouldIgnoreStalePlaybackPositionAfterTrackReset(
