@@ -113,6 +113,83 @@ public class LockscreenIntegrationPolicyTest {
     }
 
     @Test
+    public void heldSmallCorrectionIsSlewedInInsteadOfPersisting() {
+        // Module clock reads 11_000 while the player's anchor says 11_400 (same track playing).
+        long anchor = LockscreenIntegrationPolicy.playingClockAnchor(
+                3, 3, 11_000L, 11_400L, 600L, false);
+        long slew = 11_400L - anchor;
+        assertEquals(11_000L, anchor);
+        assertEquals(400L, slew);
+        // The former hold kept the 400 ms offset for the rest of the track; the slew closes it
+        // at a tenth of the playback rate and then tracks the player exactly.
+        assertEquals(12_100L, LockscreenIntegrationPolicy.slewedPlayingPosition(
+                anchor, 1_000L, 1f, slew, 0.1f));
+        assertEquals(15_400L, LockscreenIntegrationPolicy.slewedPlayingPosition(
+                anchor, 4_000L, 1f, slew, 0.1f));
+        assertEquals(21_400L, LockscreenIntegrationPolicy.slewedPlayingPosition(
+                anchor, 10_000L, 1f, slew, 0.1f));
+    }
+
+    @Test
+    public void slewNeverStepsOrRunsBackward() {
+        long previous = LockscreenIntegrationPolicy.slewedPlayingPosition(
+                20_000L, 0L, 1f, -550L, 0.1f);
+        assertEquals(20_000L, previous);
+        for (long elapsed = 16L; elapsed <= 8_000L; elapsed += 16L) {
+            long position = LockscreenIntegrationPolicy.slewedPlayingPosition(
+                    20_000L, elapsed, 1f, -550L, 0.1f);
+            assertTrue("clock ran backward at " + elapsed, position >= previous);
+            assertTrue("frame step too large at " + elapsed, position - previous <= 18L);
+            previous = position;
+        }
+        assertEquals(27_450L, previous);
+        // The rate follows the playback speed; no speed or no correction is plain extrapolation.
+        assertEquals(10_550L, LockscreenIntegrationPolicy.slewedPlayingPosition(
+                10_000L, 1_000L, 0.5f, 400L, 0.1f));
+        assertEquals(10_000L, LockscreenIntegrationPolicy.slewedPlayingPosition(
+                10_000L, 1_000L, 0f, 400L, 0.1f));
+        assertEquals(11_000L, LockscreenIntegrationPolicy.slewedPlayingPosition(
+                10_000L, 1_000L, 1f, 0L, 0.1f));
+    }
+
+    @Test
+    public void firstRealAnchorAfterTrackResetIsTakenAsIs() {
+        // Reset at detection time invented 0; the player's real anchor 380 ms later in the
+        // same PLAYING state must not be measured against it.
+        assertEquals(380L, LockscreenIntegrationPolicy.playingClockAnchor(
+                3, 3, 0L, 380L, 600L, true));
+        assertEquals(0L, LockscreenIntegrationPolicy.playingClockAnchor(
+                3, 3, 0L, 380L, 600L, false));
+        // Seeks and state changes stay authoritative either way.
+        assertEquals(9_000L, LockscreenIntegrationPolicy.playingClockAnchor(
+                3, 3, 10_000L, 9_000L, 600L, false));
+        assertEquals(9_800L, LockscreenIntegrationPolicy.playingClockAnchor(
+                2, 3, 10_000L, 9_800L, 600L, false));
+    }
+
+    @Test
+    public void lateLyricPayloadBindsTheClockOfItsAlreadyObservedTrack() {
+        // SystemUI showed "Song A" (no lyrics yet) before its asynchronous payload arrived.
+        assertTrue(LockscreenIntegrationPolicy.isPayloadForAlreadyObservedTrack(
+                "Song A", "Artist", "Song A", "Artist"));
+        assertTrue(LockscreenIntegrationPolicy.isPayloadForAlreadyObservedTrack(
+                "Song A ", "Artist", "Song  A", " Artist"));
+        // A payload carried by the first metadata of a new track, or a return from a no-lyric
+        // track B to cached song A, still restarts the clock.
+        assertFalse(LockscreenIntegrationPolicy.isPayloadForAlreadyObservedTrack(
+                "Song B", "Artist", "Song A", "Artist"));
+        assertFalse(LockscreenIntegrationPolicy.isPayloadForAlreadyObservedTrack(
+                "Song A", "Other", "Song A", "Artist"));
+        assertFalse(LockscreenIntegrationPolicy.isPayloadForAlreadyObservedTrack(
+                "", "", "Song A", "Artist"));
+        // Without a title nothing identifies the track.
+        assertFalse(LockscreenIntegrationPolicy.isPayloadForAlreadyObservedTrack(
+                "", "", "", ""));
+        assertFalse(LockscreenIntegrationPolicy.isPayloadForAlreadyObservedTrack(
+                null, null, null, null));
+    }
+
+    @Test
     public void pausedPositionDoesNotAdvanceWithElapsedRealtime() {
         assertEquals(27_696L, LockscreenIntegrationPolicy.extrapolatePlaybackPosition(
                 false,
