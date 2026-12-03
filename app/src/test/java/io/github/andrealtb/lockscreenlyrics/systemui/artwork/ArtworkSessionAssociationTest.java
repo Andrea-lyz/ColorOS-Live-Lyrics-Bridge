@@ -54,4 +54,38 @@ public class ArtworkSessionAssociationTest {
         assertFalse(ArtworkSessionAssociation.matchesSong(partial, session));
         assertNull(ArtworkSessionAssociation.matchSession(partial, List.of(session, session)));
     }
+
+    @Test public void matchesOrLiveLyricDriftRetainsAssociationForBluetoothLyricsAndRejectsNextTrack() {
+        var cardNe = new ArtworkCardIdentity("player-key", "com.netease.cloudmusic", "读心术", "卓文萱");
+        var accepted = new ArtworkTrackIdentityPolicy.Metadata("", "读心术", "卓文萱", "幸福氧气", 260_000);
+
+        var driftedEntry = new ArtworkSessionAssociation.Entry<>(
+                "player-key", "com.netease.cloudmusic", 0, "token", "仿佛我只须轻轻地闭上眼", "读心术", 260_000, true);
+        assertFalse(ArtworkSessionAssociation.matchesSong(cardNe, driftedEntry));
+        assertTrue(ArtworkSessionAssociation.matchesOrLiveLyricDrift(cardNe, driftedEntry, accepted));
+
+        var driftedCard = new ArtworkCardIdentity("player-key", "com.netease.cloudmusic", "就能感受你说的爱我", "读心术 - 卓文萱");
+        var stableEntry = new ArtworkSessionAssociation.Entry<>(
+                "player-key", "com.netease.cloudmusic", 0, "token", "读心术", "卓文萱", 260_000, true);
+        assertTrue(ArtworkSessionAssociation.matchesOrLiveLyricDrift(driftedCard, stableEntry, accepted));
+        assertTrue(ArtworkSessionAssociation.matchesOrLiveLyricDrift(driftedCard, driftedEntry, accepted));
+
+        var nextSongEntry = new ArtworkSessionAssociation.Entry<>(
+                "player-key", "com.netease.cloudmusic", 0, "token", "阴天", "莫文蔚", 240_000, true);
+        assertFalse(ArtworkSessionAssociation.matchesOrLiveLyricDrift(cardNe, nextSongEntry, accepted));
+        var wrongDurationEntry = new ArtworkSessionAssociation.Entry<>(
+                "player-key", "com.netease.cloudmusic", 0, "token", "仿佛我只须轻轻地闭上眼", "读心术", 200_000, true);
+        assertFalse(ArtworkSessionAssociation.matchesOrLiveLyricDrift(cardNe, wrongDurationEntry, accepted));
+    }
+
+    @Test public void isLiveLyricDriftOfTrackChecksCanonicalIdentityAndDurationTolerance() {
+        assertTrue(ArtworkSessionAssociation.isLiveLyricDriftOfTrack(
+                "读心术", "卓文萱", 260_000, "仿佛我只须轻轻地闭上眼", "读心术 - 卓文萱", 261_500));
+        assertFalse(ArtworkSessionAssociation.isLiveLyricDriftOfTrack(
+                "读心术", "卓文萱", 260_000, "卓文萱", "读心术", 260_000));
+        assertFalse(ArtworkSessionAssociation.isLiveLyricDriftOfTrack(
+                "读心术", "", 260_000, "仿佛我只须轻轻地闭上眼", "读心术", 260_000));
+        assertFalse(ArtworkSessionAssociation.isLiveLyricDriftOfTrack(
+                "读心术", "卓文萱", 260_000, "仿佛我只须轻轻地闭上眼", "读心术 - 卓文萱", 250_000));
+    }
 }

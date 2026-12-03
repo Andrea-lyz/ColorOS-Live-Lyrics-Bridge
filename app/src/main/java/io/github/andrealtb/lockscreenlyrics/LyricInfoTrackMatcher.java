@@ -1,5 +1,7 @@
 package io.github.andrealtb.lockscreenlyrics;
 
+import java.text.Normalizer;
+import java.util.Locale;
 import java.util.regex.Pattern;
 
 final class LyricInfoTrackMatcher {
@@ -25,7 +27,8 @@ final class LyricInfoTrackMatcher {
         String actualKey = TrackIdentity.buildKey(title, artist);
         String payloadTrackHintKey = normalizePayloadTrackHintKey(payload.trackKey);
         boolean trackKeyMatched = !isEmpty(payloadTrackHintKey)
-                && TrackIdentity.matchesHintKey(payloadTrackHintKey, actualKey);
+                && (TrackIdentity.matchesHintKey(payloadTrackHintKey, actualKey)
+                || isLiveLyricInTitleForHintKey(payload, payloadTrackHintKey, title, artist));
         if (!isEmpty(payload.trackKey)
                 && !trackKeyMatched) {
             return false;
@@ -38,12 +41,15 @@ final class LyricInfoTrackMatcher {
         }
 
         String lyricHintKey = inferTrackHintKey(firstNonEmpty(payload.rawLyric, payload.lyric));
+        boolean lyricHintMatched = !isEmpty(lyricHintKey)
+                && (TrackIdentity.matchesHintKey(lyricHintKey, actualKey)
+                || isLiveLyricInTitleForHintKey(payload, lyricHintKey, title, artist));
         if (!isEmpty(lyricHintKey)
-                && !TrackIdentity.matchesHintKey(lyricHintKey, actualKey)) {
+                && !lyricHintMatched) {
             return false;
         }
 
-        if (!isEmpty(lyricHintKey)) {
+        if (lyricHintMatched) {
             return true;
         }
 
@@ -52,9 +58,152 @@ final class LyricInfoTrackMatcher {
             // It cannot independently authorize retaining a model for an arbitrary later track.
             return false;
         }
-        return TrackIdentity.matchesHintKey(
-                TrackIdentity.buildKey(payload.songName, payload.artist),
-                actualKey);
+        String payloadNameKey = TrackIdentity.buildKey(payload.songName, payload.artist);
+        return TrackIdentity.matchesHintKey(payloadNameKey, actualKey)
+                || isLiveLyricInTitleForHintKey(payload, payloadNameKey, title, artist);
+    }
+
+    /**
+     * Returns {@code true} when incoming SystemUI metadata represents the active track in
+     * live-lyric-in-title mode (e.g. Bluetooth/car lyrics setting {@code title = <lyric line>}
+     * and {@code artist = <Song Title>} or {@code <Song - Artist>}) rather than a track change.
+     */
+    static boolean isLiveLyricInTitleMutation(
+            LyricInfoContract.Payload payload,
+            String stableTitle,
+            String stableArtist,
+            String incomingTitle,
+            String incomingArtist) {
+        if (TrackIdentity.isBlankDisplayText(incomingTitle)) {
+            return false;
+        }
+        String actualKey = TrackIdentity.buildKey(incomingTitle, incomingArtist);
+        if (!TrackIdentity.isBlankDisplayText(stableTitle)) {
+            String stableKey = TrackIdentity.buildKey(stableTitle, stableArtist);
+            if (TrackIdentity.matchesHintKey(stableKey, actualKey)) {
+                return false;
+            }
+            if (TrackIdentity.isLiveLyricInTitleIdentity(
+                    stableTitle,
+                    stableArtist,
+                    incomingTitle,
+                    incomingArtist)) {
+                return true;
+            }
+            if (payload != null
+                    && TrackIdentity.isLiveLyricInTitleCandidateNeedingTextCheck(
+                            stableTitle,
+                            stableArtist,
+                            incomingTitle,
+                            incomingArtist)
+                    && payloadContainsLyricLine(payload, incomingTitle)) {
+                return true;
+            }
+        }
+        if (payload != null) {
+            String payloadHintKey = normalizePayloadTrackHintKey(payload.trackKey);
+            if (isEmpty(payloadHintKey)) {
+                payloadHintKey = isEmpty(payload.songName)
+                        ? inferTrackHintKey(firstNonEmpty(payload.rawLyric, payload.lyric))
+                        : TrackIdentity.buildKey(payload.songName, payload.artist);
+            }
+            if (!isEmpty(payloadHintKey)) {
+                if (TrackIdentity.matchesHintKey(payloadHintKey, actualKey)) {
+                    return false;
+                }
+                return isLiveLyricInTitleForHintKey(
+                        payload,
+                        payloadHintKey,
+                        incomingTitle,
+                        incomingArtist);
+            }
+        }
+        return false;
+    }
+
+    static boolean isLiveLyricInTitleForHintKey(
+            LyricInfoContract.Payload payload,
+            String hintKey,
+            String incomingTitle,
+            String incomingArtist) {
+        if (isEmpty(hintKey) || isEmpty(incomingTitle)) {
+            return false;
+        }
+        String[] expected = TrackIdentity.splitKey(hintKey);
+        String expectedTitle = expected[0];
+        String expectedArtist = expected[1];
+        if (TrackIdentity.isLiveLyricInTitleIdentity(
+                expectedTitle,
+                expectedArtist,
+                incomingTitle,
+                incomingArtist)) {
+            return true;
+        }
+        return payload != null
+                && TrackIdentity.isLiveLyricInTitleCandidateNeedingTextCheck(
+                        expectedTitle,
+                        expectedArtist,
+                        incomingTitle,
+                        incomingArtist)
+                && payloadContainsLyricLine(payload, incomingTitle);
+    }
+
+    static boolean payloadContainsLyricLine(
+            LyricInfoContract.Payload payload,
+            String candidateLine) {
+        if (payload == null) {
+            return false;
+        }
+        String normQuery = normalizeCompactLyricText(candidateLine);
+        if (normQuery.isEmpty()) {
+            return false;
+        }
+        if (timedTextContainsLine(payload.lyric, normQuery)) {
+            return true;
+        }
+        if (timedTextContainsLine(payload.translationLyric, normQuery)) {
+            return true;
+        }
+        return !isEmpty(payload.rawLyric)
+                && !payload.rawLyric.equals(payload.lyric)
+                && timedTextContainsLine(payload.rawLyric, normQuery);
+    }
+
+    private static boolean timedTextContainsLine(String timedText, String normQuery) {
+        if (isEmpty(timedText)) {
+            return false;
+        }
+        for (String rawLine : splitRawLyricLines(timedText)) {
+            String plain = ANY_LRC_TIME_TAG.matcher(rawLine).replaceAll("");
+            String normLine = normalizeCompactLyricText(plain);
+            if (normLine.isEmpty()) {
+                continue;
+            }
+            if (normLine.equals(normQuery)) {
+                return true;
+            }
+            if (normQuery.length() >= 4
+                    && normLine.length() >= 4
+                    && (normLine.contains(normQuery) || normQuery.contains(normLine))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String normalizeCompactLyricText(String value) {
+        if (isEmpty(value)) {
+            return "";
+        }
+        String nfkc = Normalizer.normalize(value, Normalizer.Form.NFKC).toLowerCase(Locale.ROOT);
+        StringBuilder compact = new StringBuilder(nfkc.length());
+        for (int i = 0; i < nfkc.length(); i++) {
+            char ch = nfkc.charAt(i);
+            if (Character.isLetterOrDigit(ch)) {
+                compact.append(ch);
+            }
+        }
+        return compact.toString();
     }
 
     /** A native-only refresh must not evict a complete model bound to this player and track. */
@@ -102,10 +251,12 @@ final class LyricInfoTrackMatcher {
             return NativeOnlyModelRetention.PLAYER_MISMATCH;
         }
         if (isEmpty(boundTrackKey)
-                || observedTitle == null || observedTitle.trim().isEmpty()) {
+                || TrackIdentity.isBlankDisplayText(observedTitle)) {
             return NativeOnlyModelRetention.UNBOUND_TRACK;
         }
-        if (!boundTrackKey.equals(TrackIdentity.buildKey(observedTitle, observedArtist))) {
+        if (!boundTrackKey.equals(TrackIdentity.buildKey(observedTitle, observedArtist))
+                && !isLiveLyricInTitleForHintKey(
+                        previousPayload, boundTrackKey, observedTitle, observedArtist)) {
             return NativeOnlyModelRetention.OBSERVED_TRACK_MISMATCH;
         }
         if (previousPayload.snapshotPositionMillis >= 0L
@@ -133,26 +284,46 @@ final class LyricInfoTrackMatcher {
         if (!payloadMatchesTrack(previousPayload, observedTitle, observedArtist)) {
             return NativeOnlyModelRetention.PREVIOUS_IDENTITY_MISMATCH;
         }
-        return nativeIdentityAgreesWithObservation(incomingPayload, observedTitle, observedArtist)
+        return nativeIdentityAgreesWithObservation(
+                previousPayload, incomingPayload, observedTitle, observedArtist)
                 ? NativeOnlyModelRetention.RETAIN
                 : NativeOnlyModelRetention.NATIVE_IDENTITY_MISMATCH;
     }
 
     private static boolean nativeIdentityAgreesWithObservation(
-            LyricInfoContract.Payload payload, String observedTitle, String observedArtist) {
+            LyricInfoContract.Payload previousPayload,
+            LyricInfoContract.Payload payload,
+            String observedTitle,
+            String observedArtist) {
         String observedKey = TrackIdentity.buildKey(observedTitle, observedArtist);
         if (!isEmpty(payload.trackKey)) {
-            return TrackIdentity.matchesHintKey(
-                    normalizePayloadTrackHintKey(payload.trackKey), observedKey);
+            String normalizedKey = normalizePayloadTrackHintKey(payload.trackKey);
+            return TrackIdentity.matchesHintKey(normalizedKey, observedKey)
+                    || isLiveLyricInTitleForHintKey(
+                            previousPayload, normalizedKey, observedTitle, observedArtist)
+                    || isLiveLyricInTitleForHintKey(
+                            previousPayload, observedKey, payload.songName, payload.artist);
         }
         // UI7's loader falls back to the metadata song/artist when native JSON omits them.
         // The existing model has already proved that binding; a lyric title banner is display
         // content and must not independently veto it. Explicit JSON identities still must agree.
-        return TrackIdentity.matchesHintKey(
-                TrackIdentity.buildKey(
-                        isEmpty(payload.songName) ? observedTitle : payload.songName,
-                        payload.artist),
-                observedKey);
+        String payloadTitle = isEmpty(payload.songName) ? observedTitle : payload.songName;
+        if (TrackIdentity.matchesHintKey(
+                TrackIdentity.buildKey(payloadTitle, payload.artist),
+                observedKey)) {
+            return true;
+        }
+        if (!isEmpty(payload.songName)
+                && isLiveLyricInTitleForHintKey(
+                        previousPayload,
+                        TrackIdentity.buildKey(payload.songName, payload.artist),
+                        observedTitle,
+                        observedArtist)) {
+            return true;
+        }
+        return !isEmpty(payload.songName)
+                && isLiveLyricInTitleForHintKey(
+                        previousPayload, observedKey, payload.songName, payload.artist);
     }
 
     /**

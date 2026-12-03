@@ -1,5 +1,7 @@
 package io.github.andrealtb.lockscreenlyrics.systemui.artwork;
 
+import io.github.andrealtb.lockscreenlyrics.TrackIdentity;
+
 /** Conservative identity observations, scoped by the registry's exact session epoch. */
 public final class ArtworkTrackIdentityPolicy {
     public record Metadata(String mediaId, String title, String artist, String album, long durationMs,
@@ -122,8 +124,13 @@ public final class ArtworkTrackIdentityPolicy {
                 ? accepted.mediaId().isEmpty() && accepted.title().equals(metadata.title())
                     && accepted.artist().equals(metadata.artist())
                 : metadata.mediaId().equals(accepted.mediaId()));
-        // A stable ID with a different title/artist is torn or projected metadata, not a new generation.
-        if (sameSong && (!accepted.title().equals(metadata.title())
+        // A stable ID with a different title/artist is torn or projected metadata, unless the
+        // previously accepted snapshot had latched onto a live-lyric drift of this real track.
+        boolean selfHealedFromLyricDrift = sameSong
+                && (!accepted.title().equals(metadata.title())
+                || !accepted.artist().equals(metadata.artist()))
+                && isExplicitLyricDrift(metadata, accepted.title(), accepted.artist());
+        if (sameSong && !selfHealedFromLyricDrift && (!accepted.title().equals(metadata.title())
                 || !accepted.artist().equals(metadata.artist()))) return invalidate();
         boolean changed = !ready || !metadata.equals(accepted);
         if (!sameSong) generation++;
@@ -142,15 +149,44 @@ public final class ArtworkTrackIdentityPolicy {
      * stopped a playing motion cover until the host view was recreated. Nothing is updated from the
      * drifted text: the accepted identity, generation and revision stay as they are.
      *
-     * A card that moved first (a real track change before the controller follows) still invalidates.
+     * <p>Also protects players (with or without a media ID) when controller metadata, card text,
+     * or both carry an explicit Bluetooth/car live-lyric or blank-title mutation of the accepted
+     * song.
      */
     private boolean metadataDrift(ArtworkCardIdentity card, Metadata metadata) {
-        return ready && accepted != null && card != null && metadata != null && card.complete()
-                && !accepted.mediaId().isEmpty() && accepted.mediaId().equals(metadata.mediaId())
-                && card.title().equals(accepted.title()) && card.artist().equals(accepted.artist())
-                && (!metadata.title().equals(accepted.title()) || !metadata.artist().equals(accepted.artist()))
-                && accepted.durationMs() > 0 && metadata.durationMs() > 0
-                && Math.abs(accepted.durationMs() - metadata.durationMs()) <= 3000;
+        if (!ready || accepted == null || card == null || metadata == null
+                || accepted.durationMs() <= 0 || metadata.durationMs() <= 0
+                || Math.abs(accepted.durationMs() - metadata.durationMs()) > 3000) {
+            return false;
+        }
+        boolean cardMatchesAccepted = card.complete()
+                && card.title().equals(accepted.title())
+                && card.artist().equals(accepted.artist());
+        boolean metadataMatchesAccepted = metadata.title().equals(accepted.title())
+                && metadata.artist().equals(accepted.artist());
+        if (!accepted.mediaId().isEmpty() && accepted.mediaId().equals(metadata.mediaId())
+                && cardMatchesAccepted && !metadataMatchesAccepted) {
+            return true;
+        }
+        boolean idCompatible = accepted.mediaId().isEmpty()
+                || metadata.mediaId().isEmpty()
+                || accepted.mediaId().equals(metadata.mediaId());
+        if (!idCompatible || (cardMatchesAccepted && metadataMatchesAccepted)) {
+            return false;
+        }
+        boolean cardOk = cardMatchesAccepted
+                || isExplicitLyricDrift(accepted, card.title(), card.artist());
+        boolean metadataOk = metadataMatchesAccepted
+                || isExplicitLyricDrift(accepted, metadata.title(), metadata.artist());
+        return cardOk && metadataOk;
+    }
+
+    private static boolean isExplicitLyricDrift(Metadata canonical, String title, String artist) {
+        return canonical != null
+                && (TrackIdentity.isLiveLyricInTitleIdentity(
+                        canonical.title(), canonical.artist(), title, artist)
+                || TrackIdentity.isBlankTitleSameTrackMutation(
+                        canonical.title(), canonical.artist(), title, artist));
     }
 
     public Update invalidate() {
@@ -186,7 +222,8 @@ public final class ArtworkTrackIdentityPolicy {
             if (ambiguousFallbackTitle(metadata) && !metadata.equals(freshCandidate)) return "fallback_source_recheck_required";
         }
         if (accepted != null && !metadata.mediaId().isEmpty() && metadata.mediaId().equals(accepted.mediaId())
-                && (!metadata.title().equals(accepted.title()) || !metadata.artist().equals(accepted.artist()))) {
+                && (!metadata.title().equals(accepted.title()) || !metadata.artist().equals(accepted.artist()))
+                && !isExplicitLyricDrift(metadata, accepted.title(), accepted.artist())) {
             return "same_id_text_changed";
         }
         return "identity_consistent";

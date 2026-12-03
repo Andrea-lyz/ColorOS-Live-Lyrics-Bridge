@@ -257,6 +257,127 @@ public final class LyricInfoTrackMatcherTest {
                 nativeOnly, "player", "Song", "Artist"));
     }
 
+    @Test
+    public void compositeArtistLiveLyricInTitleMatchesPayloadAndDetectsMutation() {
+        LyricInfoContract.Payload payload = netEasePayload(
+                "读心术",
+                "卓文萱",
+                "[00:10.00]仿佛我只须轻轻地闭上眼\n",
+                "[00:10.00]Just closing my eyes\n");
+
+        assertTrue(LyricInfoTrackMatcher.payloadMatchesTrack(
+                payload, "仿佛我只须轻轻地闭上眼", "读心术 - 卓文萱"));
+        assertTrue(LyricInfoTrackMatcher.isLiveLyricInTitleMutation(
+                payload, "读心术", "卓文萱", "仿佛我只须轻轻地闭上眼", "读心术 - 卓文萱"));
+        assertTrue(LyricInfoTrackMatcher.isLiveLyricInTitleMutation(
+                null,
+                "Lonely (Remastered)",
+                "NANA DARKMAN/Booya Family",
+                "I'm lonely, lonely, lonely",
+                "Lonely (Remastered) - NANA DARKMAN/Booya Family"));
+    }
+
+    @Test
+    public void titleOnlyAndTitleAlbumArtistLiveLyricInTitleMatchAndDetectMutation() {
+        LyricInfoContract.Payload payload = netEasePayload(
+                "读心术",
+                "卓文萱",
+                "[00:10.00]仿佛我只须轻轻地闭上眼\n[00:14.00]就能感受你说的爱我\n",
+                "");
+
+        assertTrue(LyricInfoTrackMatcher.payloadMatchesTrack(
+                payload, "仿佛我只须轻轻地闭上眼", "读心术"));
+        assertTrue(LyricInfoTrackMatcher.payloadMatchesTrack(
+                payload, "就能感受你说的爱我", "读心术 - 幸福氧气"));
+        assertTrue(LyricInfoTrackMatcher.isLiveLyricInTitleMutation(
+                payload, "读心术", "卓文萱", "仿佛我只须轻轻地闭上眼", "读心术"));
+        assertTrue(LyricInfoTrackMatcher.isLiveLyricInTitleMutation(
+                null, "阴天", "莫文蔚", "当所有思绪都一点一点沉淀", "阴天"));
+    }
+
+    @Test
+    public void sameArtistLiveLyricInTitleRequiresLyricLineMatch() {
+        LyricInfoContract.Payload payload = netEasePayload(
+                "读心术",
+                "卓文萱",
+                "[00:10.00]仿佛我只须轻轻地闭上眼\n",
+                "[00:10.00]像能够透视你心理的猫眼\n");
+
+        assertTrue(LyricInfoTrackMatcher.payloadMatchesTrack(
+                payload, "仿佛我只须轻轻地闭上眼", "卓文萱"));
+        assertTrue(LyricInfoTrackMatcher.payloadMatchesTrack(
+                payload, "像能够透视你心理的猫眼", "卓文萱"));
+        assertTrue(LyricInfoTrackMatcher.isLiveLyricInTitleMutation(
+                payload, "读心术", "卓文萱", "仿佛我只须轻轻地闭上眼", "卓文萱"));
+        assertFalse(LyricInfoTrackMatcher.payloadMatchesTrack(
+                payload, "梁山伯与茱丽叶", "卓文萱"));
+        assertFalse(LyricInfoTrackMatcher.isLiveLyricInTitleMutation(
+                payload, "读心术", "卓文萱", "梁山伯与茱丽叶", "卓文萱"));
+    }
+
+    @Test
+    public void selfTitledSongRejectsDifferentTrackBySameArtist() {
+        LyricInfoContract.Payload selfTitled = netEasePayload(
+                "Bad Company",
+                "Bad Company",
+                "[00:10.00]Company always on the run\n",
+                "");
+
+        assertFalse(LyricInfoTrackMatcher.payloadMatchesTrack(
+                selfTitled, "Feel Like Makin' Love", "Bad Company"));
+        assertFalse(LyricInfoTrackMatcher.isLiveLyricInTitleMutation(
+                selfTitled, "Bad Company", "Bad Company", "Feel Like Makin' Love", "Bad Company"));
+        assertTrue(LyricInfoTrackMatcher.payloadMatchesTrack(
+                selfTitled, "Company always on the run", "Bad Company"));
+        assertTrue(LyricInfoTrackMatcher.isLiveLyricInTitleMutation(
+                selfTitled, "Bad Company", "Bad Company", "Company always on the run", "Bad Company"));
+    }
+
+    @Test
+    public void pipeSeparatedCombinedTitleAndNativeOnlyRetentionHandleLiveLyricInTitle() {
+        LyricInfoContract.Payload qingTian = netEasePayload(
+                "晴天",
+                "周杰伦",
+                "[00:10.00]故事的小黄花\n",
+                "");
+
+        assertTrue(LyricInfoTrackMatcher.payloadMatchesTrack(
+                qingTian, "故事的小黄花", "晴天 | 周杰伦"));
+        assertTrue(LyricInfoTrackMatcher.isLiveLyricInTitleMutation(
+                qingTian, "晴天", "周杰伦", "故事的小黄花", "晴天 | 周杰伦"));
+        assertTrue(LyricInfoTrackMatcher.payloadMatchesTrack(
+                qingTian, "晴天 - 周杰伦", "周杰伦"));
+        assertTrue(LyricInfoTrackMatcher.payloadMatchesTrack(
+                qingTian, "晴天 | 周杰伦", ""));
+
+        String bound = TrackIdentity.buildKey("晴天", "周杰伦");
+        LyricInfoContract.Payload nativeDrifted = nativeOnly("故事的小黄花", "晴天 - 周杰伦");
+        assertTrue(LyricInfoTrackMatcher.canRetainModelForNativeOnlyUpdate(
+                qingTian, bound, "player", nativeDrifted, "player", "晴天", "周杰伦"));
+        assertTrue(LyricInfoTrackMatcher.canRetainModelForNativeOnlyUpdate(
+                qingTian, bound, "player", nativeOnly("晴天", "周杰伦"),
+                "player", "故事的小黄花", "晴天 - 周杰伦"));
+    }
+
+    private static LyricInfoContract.Payload netEasePayload(
+            String title,
+            String artist,
+            String lyric,
+            String translation) {
+        return new LyricInfoContract.Payload(
+                title,
+                artist,
+                "",
+                "",
+                lyric,
+                lyric,
+                translation,
+                "com.netease.cloudmusic",
+                TrackIdentity.buildKey(title, artist),
+                1L,
+                "netease");
+    }
+
     private static LyricInfoContract.Payload nativeOnly(String title, String artist) {
         return new LyricInfoContract.Payload(
                 title, artist, "", "", "[00:01]Hello\n", "", "", "", "", 0L, "");

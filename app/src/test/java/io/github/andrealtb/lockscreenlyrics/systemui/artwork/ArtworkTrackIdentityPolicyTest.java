@@ -186,4 +186,53 @@ public class ArtworkTrackIdentityPolicyTest {
         assertEquals(2, next.generation());
         assertSame(source, ArtworkSessionAssociation.matchSession(card("Two"), java.util.List.of(source)));
     }
+
+    @Test public void idlessBluetoothLiveLyricDriftRetainsGenerationAndAcceptedMetadataAcrossFormats() {
+        var policy = new ArtworkTrackIdentityPolicy(true);
+        var songs = new ArtworkTrackIdentityPolicy.SessionSongs();
+        var canonical = new ArtworkTrackIdentityPolicy.Metadata("", "Song", "Artist", "Album", 240_000);
+        policy.observe(card("Song"), canonical, 0);
+        var ready = policy.observe(card("Song"), canonical, 500);
+        assertTrue(ready.ready());
+        long expectedGen = songs.generation(policy.accepted());
+
+        // F1/F2 controller & card drifted simultaneously without media ID
+        var f1 = new ArtworkTrackIdentityPolicy.Metadata("", "Lyric line 1", "Song - Artist", "Album", 240_000);
+        var drift1 = policy.observe(new ArtworkCardIdentity("player-key", "pkg", "Lyric line 2", "Song"), f1, 1000);
+        assertTrue(drift1.ready());
+        assertFalse(drift1.changed());
+        assertEquals(ready.generation(), drift1.generation());
+        assertEquals(expectedGen, songs.generation(policy.accepted()));
+
+        // F4 combined title & F5 blank title with title-only artist
+        var f4 = new ArtworkTrackIdentityPolicy.Metadata("", "Song | Artist", "", "Album", 240_000);
+        var drift4 = policy.observe(new ArtworkCardIdentity("player-key", "pkg", "Song - Artist", "Artist"), f4, 1500);
+        assertTrue(drift4.ready());
+        assertFalse(drift4.changed());
+
+        var f5 = new ArtworkTrackIdentityPolicy.Metadata("", "", "Song", "Album", 240_000);
+        var drift5 = policy.observe(new ArtworkCardIdentity("player-key", "pkg", " ", "Song - Artist"), f5, 2000);
+        assertTrue(drift5.ready());
+        assertFalse(drift5.changed());
+        assertEquals("Song", policy.accepted().title());
+        assertEquals("Artist", policy.accepted().artist());
+    }
+
+    @Test public void coldStartStableIdSelfHealsFromLiveLyricToCanonicalSong() {
+        var policy = new ArtworkTrackIdentityPolicy();
+        var drifted = new ArtworkTrackIdentityPolicy.Metadata("id-1", "Lyric line", "Song - Artist", "Album", 240_000);
+        var initial = policy.observe(
+                new ArtworkCardIdentity("player-key", "pkg", "Lyric line", "Song - Artist"), drifted, 0);
+        assertTrue(initial.ready());
+        var canonical = new ArtworkTrackIdentityPolicy.Metadata("id-1", "Song", "Artist", "Album", 240_000);
+        assertEquals("identity_consistent", policy.diagnosticReason(card("Song"), canonical, 500));
+        var healed = policy.observe(card("Song"), canonical, 500);
+        assertTrue(healed.ready());
+        assertTrue(healed.changed());
+        assertEquals(initial.generation(), healed.generation());
+        assertEquals("Song", policy.accepted().title());
+        assertEquals("Artist", policy.accepted().artist());
+        assertEquals("same_id_text_changed",
+                policy.diagnosticReason(card("Projected"), meta("id-1", "Projected", "Album", 240_000), 600));
+    }
 }
