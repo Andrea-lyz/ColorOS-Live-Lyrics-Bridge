@@ -315,9 +315,8 @@ public final class LockscreenLyricsModule extends XposedModule {
     private volatile String lastSystemUiSongName = "";
     private volatile String lastSystemUiArtistName = "";
     private volatile String lastSystemUiAlbumName = "";
-    // SystemUI media id for the current track. Seedling exposes only title/artist, so this is
-    // the strong identity used to reject a same-name cover captured for another track.
-    private volatile String lastSystemUiMediaId = "";
+    // Media id/duration of the last SystemUI metadata load and the live-lyric title rules.
+    private final SystemUiLiveLyricIdentity systemUiMediaIdentity = new SystemUiLiveLyricIdentity();
     private volatile boolean systemUiHasOfficialLyric;
     private volatile SystemUiDexKitAdapter.Targets systemUiDexKitTargets;
     private final Object officialLyricsRecyclerCompatibilityLock = new Object();
@@ -738,7 +737,7 @@ public final class LockscreenLyricsModule extends XposedModule {
 
                 @Override
                 public String lastSystemUiMediaId() {
-                    return lastSystemUiMediaId;
+                    return systemUiMediaIdentity.mediaId();
                 }
 
                 @Override
@@ -2640,17 +2639,18 @@ public final class LockscreenLyricsModule extends XposedModule {
                     info(BridgeDebugArea.MEDIA, BridgeEvents.SESSION_REDUCED,
                             "Normalized KuWo car-lyric metadata identity for SystemUI load");
                 }
-                lastSystemUiMediaId = nullToEmpty(
-                        metadata.getString(MediaMetadata.METADATA_KEY_MEDIA_ID));
                 String lyricInfo = metadata.getString(OPLUS_LYRIC_INFO_KEY);
                 LyricInfoContract.NormalizedPayload originalPayload = LyricInfoContract.parseLyricInfo(lyricInfo);
                 LyricInfoContract.Payload origPayload = originalPayload == null ? null : originalPayload.payload;
-                boolean liveLyric = LyricInfoTrackMatcher.isLiveLyricInTitleMutation(
-                        origPayload != null ? origPayload : currentLyricProviderPayload,
+                // The identity this metadata stands for: its own title/artist, or the track whose
+                // lyric line the player has put into the title.
+                SystemUiLiveLyricIdentity.Resolution identity = systemUiMediaIdentity.resolveLoad(
+                        metadata.getString(MediaMetadata.METADATA_KEY_MEDIA_ID),
+                        metadata.getLong(MediaMetadata.METADATA_KEY_DURATION),
+                        currentLyricProviderPayload, origPayload,
                         lastSystemUiSongName, lastSystemUiArtistName, title, artist);
-                String cleanupTitle = liveLyric ? firstNonEmpty(origPayload == null ? "" : origPayload.songName, lastSystemUiSongName, title) : title;
-                String cleanupArtist = liveLyric ? firstNonEmpty(origPayload == null ? "" : origPayload.artist, lastSystemUiArtistName, artist) : artist;
-                LyricInfoContract.NormalizedPayload normalizedPayload = applyModuleContentCleanup(originalPayload, cleanupTitle, cleanupArtist, false);
+                LyricInfoContract.NormalizedPayload normalizedPayload = applyModuleContentCleanup(
+                        originalPayload, identity.title, identity.artist, false);
                 normalizedPayload = LyricInfoContract.normalizeOfficialLyricInfo(normalizedPayload.lyricInfo);
                 LyricInfoContract.Payload payload = normalizedPayload.payload;
                 SystemUiLoadLyricPolicy.Action loadAction = SystemUiLoadLyricPolicy.decide(payload != null);
@@ -2662,13 +2662,13 @@ public final class LockscreenLyricsModule extends XposedModule {
                     MediaMetadata effectiveMetadata = metadata;
                     if (SystemUiLoadLyricPolicy.shouldRewriteMetadataLyricInfo(lyricInfo, normalizedPayload.lyricInfo)) {
                         MediaMetadata normalizedMetadata = buildMetadataWithLyricInfoPreservingArtwork(
-                                metadata, normalizedPayload.lyricInfo, cleanupTitle, cleanupArtist);
+                                metadata, normalizedPayload.lyricInfo, title, artist);
                         normalizedArgs = chain.getArgs().toArray(new Object[0]);
                         normalizedArgs[1] = normalizedMetadata;
                         effectiveMetadata = normalizedMetadata;
                     }
-                    String stableTitle = liveLyric ? firstNonEmpty(payload.songName, lastSystemUiSongName, title) : title;
-                    String stableArtist = liveLyric ? firstNonEmpty(payload.artist, lastSystemUiArtistName, artist) : artist;
+                    String stableTitle = identity.title;
+                    String stableArtist = identity.artist;
                     boolean committed;
                     synchronized (wordLyricModelCacheLock) {
                         committed = cacheSystemUiLyricModelLocked(
@@ -2687,10 +2687,9 @@ public final class LockscreenLyricsModule extends XposedModule {
                 } else {
                     synchronized (wordLyricModelCacheLock) {
                         if (systemUiLyricPublicationGate.canCommit(loadEpoch)) {
-                            LyricInfoContract.Payload cached = currentLyricProviderPayload;
-                            String stableTitle = liveLyric ? firstNonEmpty(lastSystemUiSongName, cached == null ? "" : cached.songName) : title;
-                            String stableArtist = liveLyric ? firstNonEmpty(lastSystemUiArtistName, cached == null ? "" : cached.artist) : artist;
-                            if (!TrackIdentity.isBlankDisplayText(stableTitle)) lastSystemUiSongName = stableTitle;
+                            String stableTitle = identity.title;
+                            String stableArtist = identity.artist;
+                            lastSystemUiSongName = stableTitle;
                             lastSystemUiArtistName = stableArtist;
                             lastSystemUiAlbumName = album;
                             rememberSystemUiLyricLoadContext(chain.getThisObject(), chain.getArg(0),
@@ -2946,7 +2945,7 @@ public final class LockscreenLyricsModule extends XposedModule {
         currentCleanupSnapshotTitle = "";
         currentCleanupSnapshotArtist = "";
         latestSystemUiLyricLoadContext = null;
-        lastSystemUiMediaId = "";
+        systemUiMediaIdentity.clear();
         mainHandler.post(() -> {
             if (currentWordLyricModel == null) deactivateSystemUiLyricModeAfterSurfaceHidden();
         });
@@ -2995,7 +2994,7 @@ public final class LockscreenLyricsModule extends XposedModule {
         long lastPositionUpdateTime = mediaData.getLong("lastPositionUpdateTime", -1L);
         float speed = mediaData.getFloat("playbackSpeed", 1f);
         long computedPosition = computeSeedlingPosition(state, storedPosition, lastPositionUpdateTime, speed);
-        boolean liveLyricInTitleUpdate = hasSystemUiTrackTitle && LyricInfoTrackMatcher.isLiveLyricInTitleMutation(
+        boolean liveLyricInTitleUpdate = hasSystemUiTrackTitle && systemUiMediaIdentity.isSeedlingLiveLyric(
                 currentLyricProviderPayload, lastSystemUiSongName, lastSystemUiArtistName, songName, artistName);
         String previousTrackKey = buildTrackKey(lastSystemUiSongName, lastSystemUiArtistName);
         String nextTrackKey = buildTrackKey(songName, artistName);
@@ -3085,7 +3084,7 @@ public final class LockscreenLyricsModule extends XposedModule {
         currentWordLyricModelSignature = "";
         currentWordLyricModelTrackKey = "";
         latestSystemUiLyricLoadContext = null;
-        lastSystemUiMediaId = "";
+        systemUiMediaIdentity.clear();
         screenTimeout.clearScreenTimeoutLyricEvidence();
         mainHandler.post(() -> {
             translationTracker.refreshTranslationActionViewVisibility();

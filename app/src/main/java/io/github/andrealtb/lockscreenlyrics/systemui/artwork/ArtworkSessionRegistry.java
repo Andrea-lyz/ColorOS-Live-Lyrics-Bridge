@@ -133,16 +133,21 @@ public final class ArtworkSessionRegistry implements AutoCloseable {
         }
         Session session = host.session;
         ArtworkTrackIdentityPolicy.Metadata acceptedBeforeObserve = host.policy.accepted();
-        boolean sourceIsLyricDrift = (acceptedBeforeObserve != null
-                && ArtworkSessionAssociation.isLiveLyricDriftOfTrack(
+        // Only an accepted song supplies a duration that anchors the live-lyric text forms.
+        boolean sourceIsLyricDrift = acceptedBeforeObserve != null
+                && (ArtworkSessionAssociation.isLiveLyricDriftOfTrack(
                         acceptedBeforeObserve.title(), acceptedBeforeObserve.artist(),
                         acceptedBeforeObserve.durationMs(),
-                        entry.title(), entry.artist(), entry.durationMs()))
+                        entry.title(), entry.artist(), entry.durationMs())
                 || (host.card != null && host.card.complete()
                 && ArtworkSessionAssociation.isLiveLyricDriftOfTrack(
                         host.card.title(), host.card.artist(),
-                        acceptedBeforeObserve != null ? acceptedBeforeObserve.durationMs() : entry.durationMs(),
-                        entry.title(), entry.artist(), entry.durationMs()));
+                        acceptedBeforeObserve.durationMs(),
+                        entry.title(), entry.artist(), entry.durationMs())));
+        if (sourceIsLyricDrift) {
+            host.trace.state("ARTWORK_SOURCE_LYRIC_DRIFT", () -> "sessionEpoch=" + session.epoch
+                    + " sourceObservationSkipped=true");
+        }
         if (!sourceIsLyricDrift
                 && host.policy.observeSource(entry.title(), entry.artist(), entry.durationMs())) {
             host.trace.state("ARTWORK_SOURCE_REPLACEMENT", () -> "sessionEpoch=" + session.epoch

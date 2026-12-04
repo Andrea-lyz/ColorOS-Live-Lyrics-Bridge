@@ -129,7 +129,7 @@ public final class ArtworkTrackIdentityPolicy {
         boolean selfHealedFromLyricDrift = sameSong
                 && (!accepted.title().equals(metadata.title())
                 || !accepted.artist().equals(metadata.artist()))
-                && isExplicitLyricDrift(metadata, accepted.title(), accepted.artist());
+                && isMetadataLyricDrift(metadata, accepted);
         if (sameSong && !selfHealedFromLyricDrift && (!accepted.title().equals(metadata.title())
                 || !accepted.artist().equals(metadata.artist()))) return invalidate();
         boolean changed = !ready || !metadata.equals(accepted);
@@ -154,9 +154,27 @@ public final class ArtworkTrackIdentityPolicy {
      * song.
      */
     private boolean metadataDrift(ArtworkCardIdentity card, Metadata metadata) {
-        if (!ready || accepted == null || card == null || metadata == null
-                || accepted.durationMs() <= 0 || metadata.durationMs() <= 0
-                || Math.abs(accepted.durationMs() - metadata.durationMs()) > 3000) {
+        return idTextDrift(card, metadata) || liveLyricDrift(card, metadata);
+    }
+
+    private boolean durationAnchored(Metadata metadata) {
+        return ready && accepted != null && metadata != null
+                && accepted.durationMs() > 0 && metadata.durationMs() > 0
+                && Math.abs(accepted.durationMs() - metadata.durationMs()) <= 3000;
+    }
+
+    /** The 5.1.2 path: same stable ID and duration, the card still shows the accepted song. */
+    private boolean idTextDrift(ArtworkCardIdentity card, Metadata metadata) {
+        return durationAnchored(metadata) && card != null && card.complete()
+                && !accepted.mediaId().isEmpty() && accepted.mediaId().equals(metadata.mediaId())
+                && card.title().equals(accepted.title()) && card.artist().equals(accepted.artist())
+                && (!metadata.title().equals(accepted.title())
+                || !metadata.artist().equals(accepted.artist()));
+    }
+
+    /** Card text, controller text or both carry a live-lyric or blank-title form of the song. */
+    private boolean liveLyricDrift(ArtworkCardIdentity card, Metadata metadata) {
+        if (!durationAnchored(metadata) || card == null) {
             return false;
         }
         boolean cardMatchesAccepted = card.complete()
@@ -164,10 +182,6 @@ public final class ArtworkTrackIdentityPolicy {
                 && card.artist().equals(accepted.artist());
         boolean metadataMatchesAccepted = metadata.title().equals(accepted.title())
                 && metadata.artist().equals(accepted.artist());
-        if (!accepted.mediaId().isEmpty() && accepted.mediaId().equals(metadata.mediaId())
-                && cardMatchesAccepted && !metadataMatchesAccepted) {
-            return true;
-        }
         boolean idCompatible = accepted.mediaId().isEmpty()
                 || metadata.mediaId().isEmpty()
                 || accepted.mediaId().equals(metadata.mediaId());
@@ -175,18 +189,44 @@ public final class ArtworkTrackIdentityPolicy {
             return false;
         }
         boolean cardOk = cardMatchesAccepted
-                || isExplicitLyricDrift(accepted, card.title(), card.artist());
-        boolean metadataOk = metadataMatchesAccepted
-                || isExplicitLyricDrift(accepted, metadata.title(), metadata.artist());
+                || isCardLyricDrift(accepted, card.title(), card.artist());
+        boolean metadataOk = metadataMatchesAccepted || isMetadataLyricDrift(accepted, metadata);
         return cardOk && metadataOk;
     }
 
-    private static boolean isExplicitLyricDrift(Metadata canonical, String title, String artist) {
+    /**
+     * Card text has no album. A weak form (artist carrying only the title) is accepted here
+     * because {@link #liveLyricDrift} also requires the controller metadata to agree.
+     */
+    private static boolean isCardLyricDrift(Metadata canonical, String title, String artist) {
         return canonical != null
                 && (TrackIdentity.isLiveLyricInTitleIdentity(
                         canonical.title(), canonical.artist(), title, artist)
                 || TrackIdentity.isBlankTitleSameTrackMutation(
+                        canonical.title(), canonical.artist(), title, artist)
+                || TrackIdentity.isWeakLiveLyricInTitleIdentity(
                         canonical.title(), canonical.artist(), title, artist));
+    }
+
+    /**
+     * Controller metadata in a live-lyric form of {@code canonical}. The weak form also matches
+     * the next track by an artist named like the previous title ("Queen" then a Queen song), so
+     * it additionally needs the same non-empty album.
+     */
+    private static boolean isMetadataLyricDrift(Metadata canonical, Metadata metadata) {
+        if (canonical == null || metadata == null) {
+            return false;
+        }
+        String title = metadata.title();
+        String artist = metadata.artist();
+        if (TrackIdentity.isLiveLyricInTitleIdentity(canonical.title(), canonical.artist(), title, artist)
+                || TrackIdentity.isBlankTitleSameTrackMutation(
+                        canonical.title(), canonical.artist(), title, artist)) {
+            return true;
+        }
+        return !canonical.album().isEmpty() && canonical.album().equals(metadata.album())
+                && TrackIdentity.isWeakLiveLyricInTitleIdentity(
+                        canonical.title(), canonical.artist(), title, artist);
     }
 
     public Update invalidate() {
@@ -208,7 +248,8 @@ public final class ArtworkTrackIdentityPolicy {
     public String diagnosticReason(ArtworkCardIdentity card, Metadata metadata, long now) {
         if (card == null || !card.complete()) return "card_incomplete";
         if (metadata == null) return "metadata_missing";
-        if (metadataDrift(card, metadata)) return "metadata_text_drift_retained";
+        if (idTextDrift(card, metadata)) return "metadata_text_drift_retained";
+        if (liveLyricDrift(card, metadata)) return "live_lyric_drift_retained";
         if (!card.title().equals(metadata.title())) return "card_title_mismatch";
         if (!card.artist().equals(metadata.artist())) return "card_artist_mismatch";
         if (metadata.mediaId().isEmpty()) {
@@ -223,7 +264,7 @@ public final class ArtworkTrackIdentityPolicy {
         }
         if (accepted != null && !metadata.mediaId().isEmpty() && metadata.mediaId().equals(accepted.mediaId())
                 && (!metadata.title().equals(accepted.title()) || !metadata.artist().equals(accepted.artist()))
-                && !isExplicitLyricDrift(metadata, accepted.title(), accepted.artist())) {
+                && !isMetadataLyricDrift(metadata, accepted)) {
             return "same_id_text_changed";
         }
         return "identity_consistent";

@@ -10,6 +10,13 @@ public final class TrackIdentity {
     private static final String[] SALT_RELAY_SEPARATORS = {
             " - ",
             " – ",
+            " — "
+    };
+    // Live-lyric composites also use a spaced pipe. Kept apart from the Salt relay and LRC [ti]
+    // separators so those existing parsers do not start splitting on it.
+    private static final String[] COMPOSITE_SEPARATORS = {
+            " - ",
+            " – ",
             " — ",
             " | "
     };
@@ -168,7 +175,7 @@ public final class TrackIdentity {
             return false;
         }
         String trimmed = compositeArtist.trim();
-        if (matchesCompositeSplit(trimmed, SALT_RELAY_SEPARATORS, hintKey, hint)
+        if (matchesCompositeSplit(trimmed, COMPOSITE_SEPARATORS, hintKey, hint)
                 || matchesCompositeSplit(trimmed, TIGHT_RELAY_SEPARATORS, hintKey, hint)) {
             return true;
         }
@@ -177,8 +184,9 @@ public final class TrackIdentity {
             String compactComposite = compactToken(trimmed);
             String compactTitle = compactToken(hint[0]);
             String compactArtist = compactToken(hint[1]);
+            // One-character tokens occur inside unrelated names too often to prove anything.
             if (compactTitle.length() >= 2
-                    && !compactArtist.isEmpty()
+                    && compactArtist.length() >= 2
                     && compactContainsDistinctPair(compactComposite, compactTitle, compactArtist)) {
                 return true;
             }
@@ -203,7 +211,7 @@ public final class TrackIdentity {
         if (titlesMatch(normExpectedTitle, normalizeTitle(trimmed))) {
             return true;
         }
-        String[] parts = splitFirstComposite(trimmed, SALT_RELAY_SEPARATORS);
+        String[] parts = splitFirstComposite(trimmed, COMPOSITE_SEPARATORS);
         if (parts == null) {
             parts = splitFirstComposite(trimmed, TIGHT_RELAY_SEPARATORS);
         }
@@ -226,11 +234,14 @@ public final class TrackIdentity {
     }
 
     /**
-     * Detects car/Bluetooth/status-bar live-lyric updates where the player places the current
-     * lyric line in {@code incomingTitle} and moves track identity into {@code incomingArtist}
-     * (composite {@code "Title - Artist"}, {@code "Artist - Title"}, {@code "Title | Artist"},
-     * {@code "Title - Album"}, or bare {@code "Title"}), as well as combined-title updates where
-     * {@code incomingTitle} carries {@code "Title - Artist"} or {@code "Title | Artist"}.
+     * Detects car/Bluetooth/status-bar live-lyric updates whose text alone proves the expected
+     * track: the player places the current lyric line in {@code incomingTitle} and moves both the
+     * expected title and artist into {@code incomingArtist} ({@code "Title - Artist"},
+     * {@code "Artist - Title"}, {@code "Title | Artist"}), or combines them in
+     * {@code incomingTitle} ({@code "Title - Artist"} with a blank or unchanged artist).
+     *
+     * <p>An artist field carrying only the expected title is deliberately excluded; see
+     * {@link #isWeakLiveLyricInTitleIdentity}.
      */
     public static boolean isLiveLyricInTitleIdentity(
             String expectedTitle,
@@ -262,11 +273,37 @@ public final class TrackIdentity {
                 && artistsMatch(normExpectedArtist, normalizeComponent(incomingArtist))) {
             return false;
         }
-        if (compositeArtistMatchesHint(incomingArtist, expectedKey)) {
-            return true;
+        return compositeArtistMatchesHint(incomingArtist, expectedKey);
+    }
+
+    /**
+     * The incoming artist carries only the expected title ({@code artist = "Title"},
+     * {@code "Title - Album"} or a hyphen-joined prefix). A later track by an artist whose name
+     * equals or starts with the previous title has the same shape (for example the song "Queen"
+     * followed by a track by Queen), so this is never sufficient on its own: callers must add
+     * independent evidence such as an exact lyric line of the bound track or an unchanged album.
+     */
+    public static boolean isWeakLiveLyricInTitleIdentity(
+            String expectedTitle,
+            String expectedArtist,
+            String incomingTitle,
+            String incomingArtist) {
+        if (isBlankDisplayText(expectedTitle)
+                || isBlankDisplayText(incomingTitle)
+                || isBlankDisplayText(incomingArtist)
+                || normalizeComponent(expectedArtist).isEmpty()) {
+            return false;
         }
-        return !normExpectedArtist.isEmpty()
-                && artistCarriesTrackTitle(incomingArtist, expectedTitle);
+        if (matchesHintKey(
+                buildKey(expectedTitle, expectedArtist),
+                buildKey(incomingTitle, incomingArtist))
+                || isSwappedTitleAndArtist(expectedArtist, incomingTitle)
+                || isSameArtist(expectedArtist, incomingArtist)
+                || isLiveLyricInTitleIdentity(
+                        expectedTitle, expectedArtist, incomingTitle, incomingArtist)) {
+            return false;
+        }
+        return artistCarriesTrackTitle(incomingArtist, expectedTitle);
     }
 
     public static boolean isBlankTitleSameTrackMutation(

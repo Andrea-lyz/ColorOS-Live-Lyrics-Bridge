@@ -2,6 +2,7 @@ package io.github.andrealtb.lockscreenlyrics;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
@@ -211,13 +212,30 @@ public final class TrackIdentityTest {
         assertTrue(TrackIdentity.isLiveLyricInTitleIdentity(
                 "晴天", "周杰伦", "故事的小黄花", "晴天 | 周杰伦"));
         assertTrue(TrackIdentity.isLiveLyricInTitleIdentity(
-                "读心术", "卓文萱", "仿佛我只须轻轻地闭上眼", "读心术"));
-        assertTrue(TrackIdentity.isLiveLyricInTitleIdentity(
                 "读心术", "卓文萱", "读心术 - 卓文萱", ""));
+        // An artist carrying only the title is weak: callers must add independent evidence.
+        assertFalse(TrackIdentity.isLiveLyricInTitleIdentity(
+                "读心术", "卓文萱", "仿佛我只须轻轻地闭上眼", "读心术"));
+        assertTrue(TrackIdentity.isWeakLiveLyricInTitleIdentity(
+                "读心术", "卓文萱", "仿佛我只须轻轻地闭上眼", "读心术"));
+        assertTrue(TrackIdentity.isWeakLiveLyricInTitleIdentity(
+                "Queen", "Perfume Genius", "Bohemian Rhapsody", "Queen"));
+        assertFalse(TrackIdentity.isLiveLyricInTitleIdentity(
+                "Queen", "Perfume Genius", "Bohemian Rhapsody", "Queen"));
+        assertFalse(TrackIdentity.isWeakLiveLyricInTitleIdentity(
+                "读心术", "卓文萱", "仿佛我只须轻轻地闭上眼", "读心术 - 卓文萱"));
         assertFalse(TrackIdentity.isLiveLyricInTitleIdentity(
                 "读心术", "卓文萱", "卓文萱", "读心术"));
         assertFalse(TrackIdentity.isLiveLyricInTitleIdentity(
                 "Bad Company", "Bad Company", "Feel Like Makin' Love", "Bad Company"));
+    }
+
+    @Test
+    public void saltRelayAndLrcTitleParsingDoNotSplitOnPipe() {
+        assertNull(TrackIdentity.parseSaltRelayArtist("Artist | Title"));
+        assertEquals(
+                TrackIdentity.buildKey("Song | Live", ""),
+                TrackIdentity.buildLrcHintKey("Song | Live", ""));
     }
 
     @Test

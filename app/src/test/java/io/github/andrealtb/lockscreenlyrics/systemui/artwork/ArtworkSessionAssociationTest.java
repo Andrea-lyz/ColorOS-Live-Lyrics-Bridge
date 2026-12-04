@@ -88,4 +88,15 @@ public class ArtworkSessionAssociationTest {
         assertFalse(ArtworkSessionAssociation.isLiveLyricDriftOfTrack(
                 "读心术", "卓文萱", 260_000, "仿佛我只须轻轻地闭上眼", "读心术 - 卓文萱", 250_000));
     }
+
+    @Test public void liveLyricAssociationNeedsAnAcceptedSongAndKnownDurations() {
+        var card = new ArtworkCardIdentity("player-key", "com.netease.cloudmusic", "读心术", "卓文萱");
+        var drifted = new ArtworkSessionAssociation.Entry<>(
+                "player-key", "com.netease.cloudmusic", 0, "token", "仿佛我只须轻轻地闭上眼", "读心术 - 卓文萱", 260_000, true);
+        assertFalse(ArtworkSessionAssociation.matchesOrLiveLyricDrift(card, drifted, null));
+        assertFalse(ArtworkSessionAssociation.isLiveLyricDriftOfTrack(
+                "读心术", "卓文萱", 0, "仿佛我只须轻轻地闭上眼", "读心术 - 卓文萱", 260_000));
+        var accepted = new ArtworkTrackIdentityPolicy.Metadata("", "读心术", "卓文萱", "幸福氧气", 260_000);
+        assertTrue(ArtworkSessionAssociation.matchesOrLiveLyricDrift(card, drifted, accepted));
+    }
 }

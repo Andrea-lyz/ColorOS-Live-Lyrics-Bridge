@@ -235,4 +235,41 @@ public class ArtworkTrackIdentityPolicyTest {
         assertEquals("same_id_text_changed",
                 policy.diagnosticReason(card("Projected"), meta("id-1", "Projected", "Album", 240_000), 600));
     }
+
+    @Test public void idlessNextTrackByAnArtistNamedLikeThePreviousTitleIsNotLyricDrift() {
+        var policy = new ArtworkTrackIdentityPolicy(true);
+        var queenCard = new ArtworkCardIdentity("player-key", "pkg", "Queen", "Perfume Genius");
+        var queen = new ArtworkTrackIdentityPolicy.Metadata("", "Queen", "Perfume Genius", "Too Bright", 200_000);
+        policy.observe(queenCard, queen, 0);
+        var ready = policy.observe(queenCard, queen, 500);
+        assertTrue(ready.ready());
+
+        var nextCard = new ArtworkCardIdentity("player-key", "pkg", "Bohemian Rhapsody", "Queen");
+        var next = new ArtworkTrackIdentityPolicy.Metadata(
+                "", "Bohemian Rhapsody", "Queen", "A Night at the Opera", 201_500);
+        assertNotEquals("live_lyric_drift_retained", policy.diagnosticReason(nextCard, next, 1000));
+        assertFalse(policy.observe(nextCard, next, 1000).ready());
+        var settled = policy.observe(nextCard, next, 1600);
+        assertTrue(settled.ready());
+        assertEquals(ready.generation() + 1, settled.generation());
+    }
+
+    @Test public void idlessArtistCarryingOnlyTheTitleIsRetainedOnlyWithTheSameAlbum() {
+        var policy = new ArtworkTrackIdentityPolicy(true);
+        var canonical = new ArtworkTrackIdentityPolicy.Metadata("", "Song", "Artist", "Album", 240_000);
+        policy.observe(card("Song"), canonical, 0);
+        var ready = policy.observe(card("Song"), canonical, 500);
+        assertTrue(ready.ready());
+
+        var lyricCard = new ArtworkCardIdentity("player-key", "pkg", "Lyric line", "Song");
+        var sameAlbum = new ArtworkTrackIdentityPolicy.Metadata("", "Lyric line", "Song", "Album", 240_000);
+        assertEquals("live_lyric_drift_retained", policy.diagnosticReason(lyricCard, sameAlbum, 1000));
+        var kept = policy.observe(lyricCard, sameAlbum, 1000);
+        assertTrue(kept.ready());
+        assertFalse(kept.changed());
+        assertEquals(ready.generation(), kept.generation());
+
+        var otherAlbum = new ArtworkTrackIdentityPolicy.Metadata("", "Lyric line", "Song", "Other", 240_000);
+        assertNotEquals("live_lyric_drift_retained", policy.diagnosticReason(lyricCard, otherAlbum, 1500));
+    }
 }

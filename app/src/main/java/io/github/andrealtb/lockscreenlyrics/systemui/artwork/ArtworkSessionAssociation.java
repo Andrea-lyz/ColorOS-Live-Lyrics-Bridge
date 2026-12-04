@@ -38,7 +38,8 @@ public final class ArtworkSessionAssociation {
 
     /**
      * Checks whether incoming metadata represents a Bluetooth/car live-lyric or blank-title
-     * mutation of {@code (canonicalTitle, canonicalArtist)} within matching duration tolerance.
+     * mutation of {@code (canonicalTitle, canonicalArtist)}. Both durations must be known and
+     * within tolerance: the text forms alone also fit some genuine next tracks.
      */
     public static boolean isLiveLyricDriftOfTrack(
             String canonicalTitle,
@@ -52,20 +53,23 @@ public final class ArtworkSessionAssociation {
         if (cleanTitle.isEmpty() || cleanArtist.isEmpty()) {
             return false;
         }
-        if (canonicalDurationMs > 0 && (incomingDurationMs <= 0
-                || Math.abs(canonicalDurationMs - incomingDurationMs) > 3000)) {
+        if (canonicalDurationMs <= 0 || incomingDurationMs <= 0
+                || Math.abs(canonicalDurationMs - incomingDurationMs) > 3000) {
             return false;
         }
         return TrackIdentity.isLiveLyricInTitleIdentity(
                 cleanTitle, cleanArtist, incomingTitle, incomingArtist)
                 || TrackIdentity.isBlankTitleSameTrackMutation(
+                cleanTitle, cleanArtist, incomingTitle, incomingArtist)
+                || TrackIdentity.isWeakLiveLyricInTitleIdentity(
                 cleanTitle, cleanArtist, incomingTitle, incomingArtist);
     }
 
     /**
      * Variant of {@link #matchesSong} for active bound hosts: retains association when either
      * Seedling {@code entry}, the host {@code card}, or both temporarily display a Bluetooth/car
-     * live-lyric mutation of the same track.
+     * live-lyric mutation of the already accepted track. Without an accepted track there is no
+     * known duration to anchor the text, so only the exact match applies.
      */
     public static boolean matchesOrLiveLyricDrift(
             ArtworkCardIdentity card,
@@ -74,37 +78,31 @@ public final class ArtworkSessionAssociation {
         if (matchesSong(card, entry)) {
             return true;
         }
-        if (card == null || entry == null) {
+        if (card == null || entry == null || accepted == null) {
             return false;
         }
         String entryTitle = ArtworkCardIdentity.clean(entry.title());
         String entryArtist = ArtworkCardIdentity.clean(entry.artist());
+        long entryDurationMs = entry.durationMs() > 0 ? entry.durationMs() : accepted.durationMs();
         if (card.complete()
                 && entry.durationMs() > 0
-                && (accepted == null || accepted.durationMs() <= 0
-                || Math.abs(entry.durationMs() - accepted.durationMs()) <= 3000)
                 && isLiveLyricDriftOfTrack(
-                        card.title(), card.artist(),
-                        accepted == null ? entry.durationMs() : accepted.durationMs(),
+                        card.title(), card.artist(), accepted.durationMs(),
                         entryTitle, entryArtist, entry.durationMs())) {
             return true;
         }
-        if (accepted != null
-                && accepted.title().equals(entryTitle)
+        if (accepted.title().equals(entryTitle)
                 && accepted.artist().equals(entryArtist)
                 && isLiveLyricDriftOfTrack(
                         accepted.title(), accepted.artist(), accepted.durationMs(),
-                        card.title(), card.artist(),
-                        entry.durationMs() > 0 ? entry.durationMs() : accepted.durationMs())) {
+                        card.title(), card.artist(), entryDurationMs)) {
             return true;
         }
-        return accepted != null
-                && isLiveLyricDriftOfTrack(
+        return isLiveLyricDriftOfTrack(
                         accepted.title(), accepted.artist(), accepted.durationMs(),
                         entryTitle, entryArtist, entry.durationMs())
                 && isLiveLyricDriftOfTrack(
                         accepted.title(), accepted.artist(), accepted.durationMs(),
-                        card.title(), card.artist(),
-                        entry.durationMs() > 0 ? entry.durationMs() : accepted.durationMs());
+                        card.title(), card.artist(), entryDurationMs);
     }
 }
