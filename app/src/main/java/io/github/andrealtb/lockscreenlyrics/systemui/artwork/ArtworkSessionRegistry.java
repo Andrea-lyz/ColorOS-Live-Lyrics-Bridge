@@ -132,11 +132,28 @@ public final class ArtworkSessionRegistry implements AutoCloseable {
             host.policy = new ArtworkTrackIdentityPolicy(true);
         }
         Session session = host.session;
-        if (host.policy.observeSource(entry.title(), entry.artist(), entry.durationMs())) {
+        ArtworkTrackIdentityPolicy.Metadata acceptedBeforeObserve = host.policy.accepted();
+        // Only an accepted song supplies a duration that anchors the live-lyric text forms.
+        boolean sourceIsLyricDrift = acceptedBeforeObserve != null
+                && (ArtworkSessionAssociation.isLiveLyricDriftOfTrack(
+                        acceptedBeforeObserve.title(), acceptedBeforeObserve.artist(),
+                        acceptedBeforeObserve.durationMs(),
+                        entry.title(), entry.artist(), entry.durationMs())
+                || (host.card != null && host.card.complete()
+                && ArtworkSessionAssociation.isLiveLyricDriftOfTrack(
+                        host.card.title(), host.card.artist(),
+                        acceptedBeforeObserve.durationMs(),
+                        entry.title(), entry.artist(), entry.durationMs())));
+        if (sourceIsLyricDrift) {
+            host.trace.state("ARTWORK_SOURCE_LYRIC_DRIFT", () -> "sessionEpoch=" + session.epoch
+                    + " sourceObservationSkipped=true");
+        }
+        if (!sourceIsLyricDrift
+                && host.policy.observeSource(entry.title(), entry.artist(), entry.durationMs())) {
             host.trace.state("ARTWORK_SOURCE_REPLACEMENT", () -> "sessionEpoch=" + session.epoch
                     + " sourceChanged=true freshConfirmationRequired=true");
         }
-        if (!ArtworkSessionAssociation.matchesSong(host.card, entry)) {
+        if (!ArtworkSessionAssociation.matchesOrLiveLyricDrift(host.card, entry, acceptedBeforeObserve)) {
             host.policy.invalidate();
             cancelStabilize(host);
             host.trace.state("ARTWORK_METADATA_CHECK", () -> "sessionEpoch=" + session.epoch
@@ -184,8 +201,10 @@ public final class ArtworkSessionRegistry implements AutoCloseable {
         }
         cancelStabilize(host);
         boolean playing = session.state == PlaybackState.STATE_PLAYING;
+        ArtworkTrackIdentityPolicy.Metadata acceptedMetadata = host.policy.accepted();
         publish(host, "session_bound", new ArtworkRequestStamp(0, 0, host.pluginEpoch, host.surfaceEpoch,
-                session.epoch, session.songs.generation(metadata), update.revision(), 0), playing);
+                session.epoch, session.songs.generation(acceptedMetadata != null ? acceptedMetadata : metadata),
+                update.revision(), 0), playing);
     }
 
     private void start(Session session) {
