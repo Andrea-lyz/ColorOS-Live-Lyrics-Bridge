@@ -225,6 +225,30 @@ final class LyricModelTraceSupport {
         return builder.toString();
     }
 
+    /**
+     * Timing and shape of a line for ordinary debug logs. Unlike {@link #describeWordLine},
+     * whose output only reaches logcat through {@link #sanitizeTraceMessage}, the text, display
+     * and translation lanes are reduced to {@link #describeSensitiveText} here.
+     */
+    static String describeWordLineForLog(WordLine line) {
+        if (line == null) {
+            return "null";
+        }
+        StringBuilder builder = new StringBuilder();
+        builder.append("time=").append(formatLrcTime(line.timeMillis))
+                .append(" end=").append(formatLrcTime(line.endTimeMillis))
+                .append(" mode=").append(line.timingMode)
+                .append(" words=").append(line.words == null ? 0 : line.words.size())
+                .append(" text=").append(describeSensitiveText(line.text));
+        if (!isEmpty(line.displayText)) {
+            builder.append(" display=").append(describeSensitiveText(line.displayText));
+        }
+        if (!isEmpty(line.translation)) {
+            builder.append(" translation=").append(describeSensitiveText(line.translation));
+        }
+        return builder.toString();
+    }
+
     static String describeWordRanges(String text, ArrayList<WordRange> words) {
         if (words == null || words.isEmpty()) {
             return "[]";

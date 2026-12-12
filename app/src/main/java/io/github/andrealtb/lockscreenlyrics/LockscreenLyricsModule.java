@@ -2653,7 +2653,8 @@ public final class LockscreenLyricsModule extends XposedModule {
                         originalPayload, identity.title, identity.artist, false);
                 normalizedPayload = LyricInfoContract.normalizeOfficialLyricInfo(normalizedPayload.lyricInfo);
                 LyricInfoContract.Payload payload = normalizedPayload.payload;
-                SystemUiLoadLyricPolicy.Action loadAction = SystemUiLoadLyricPolicy.decide(payload != null);
+                SystemUiLoadLyricPolicy.Action loadAction = SystemUiLoadLyricPolicy.decide(
+                        payload != null, LyricInfoContract.isConfirmedNoLyric(lyricInfo));
                 if (loadAction == SystemUiLoadLyricPolicy.Action.ACCEPT_PAYLOAD) {
                     // Keep the pre-cleanup metadata for the settings replay. The vendor will run
                     // this hook again, so it must see the original lyricInfo and apply the
@@ -2694,7 +2695,7 @@ public final class LockscreenLyricsModule extends XposedModule {
                             lastSystemUiAlbumName = album;
                             rememberSystemUiLyricLoadContext(chain.getThisObject(), chain.getArg(0),
                                     metadata, packageName, stableTitle, stableArtist, buildTrackKey(stableTitle, stableArtist));
-                            clearCurrentLyricProvider(stableTitle, stableArtist);
+                            clearCurrentLyricProvider(stableTitle, stableArtist, loadAction.confirmedNoLyric());
                         }
                     }
                 }
@@ -2795,13 +2796,21 @@ public final class LockscreenLyricsModule extends XposedModule {
             String observedArtist) {
         LyricInfoContract.Payload previousPayload = currentLyricProviderPayload;
         String nextClockTrackKey = payloadTrackKey(payload);
-        boolean nativeClockTrackChanged = LockscreenIntegrationPolicy
-                .shouldResetNativePlaybackClock(
-                        isNativeV5Payload(payload),
-                        playbackController.playbackClockTrackKey,
-                        nextClockTrackKey);
-        if (nativeClockTrackChanged || isLyricPayloadTrackChanged(previousPayload, payload)) {
-            resetSystemUiPlaybackPositionForLyricTrackChange(payload);
+        synchronized (playbackController.playbackClockLock) {
+            boolean nativeClockTrackChanged = LockscreenIntegrationPolicy
+                    .shouldResetNativePlaybackClock(
+                            isNativeV5Payload(payload),
+                            playbackController.playbackClockTrackKey,
+                            nextClockTrackKey)
+                    && !LockscreenIntegrationPolicy.isPayloadForAlreadyObservedTrack(
+                            lastSystemUiSongName, lastSystemUiArtistName,
+                            observedTitle, observedArtist);
+            if (nativeClockTrackChanged || isLyricPayloadTrackChanged(previousPayload, payload)) {
+                resetSystemUiPlaybackPositionForLyricTrackChange(payload);
+            }
+            if (isNativeV5Payload(payload) && !TextUtils.isEmpty(nextClockTrackKey)) {
+                playbackController.setPlaybackClockTrackKey(nextClockTrackKey);
+            }
         }
         currentLyricProviderPayload = payload;
         if (payload.snapshotPositionMillis >= 0L) {
@@ -2809,9 +2818,6 @@ public final class LockscreenLyricsModule extends XposedModule {
                     "Snapshot accepted; current=" + payload.snapshotPositionMillis / 1000L);
         }
         currentLyricObservedTrackKey = buildTrackKey(observedTitle, observedArtist);
-        if (isNativeV5Payload(payload) && !TextUtils.isEmpty(nextClockTrackKey)) {
-            playbackController.setPlaybackClockTrackKey(nextClockTrackKey);
-        }
         String packageName = !TextUtils.isEmpty(observedPackage)
                 ? observedPackage
                 : chain == null ? "" : findPlayerPackageInArgs(chain.getArgs());
@@ -2903,11 +2909,11 @@ public final class LockscreenLyricsModule extends XposedModule {
     }
 
     private void clearCurrentLyricProvider() {
-        clearCurrentLyricProvider("", "");
+        clearCurrentLyricProvider("", "", false);
     }
 
-    private void clearCurrentLyricProvider(String title, String artist) {
-        if (shouldRetainLyricModelDuringTransientLyricInfoMiss(title, artist)) {
+    private void clearCurrentLyricProvider(String title, String artist, boolean confirmedNoLyric) {
+        if (!confirmedNoLyric && shouldRetainLyricModelDuringTransientLyricInfoMiss(title, artist)) {
             screenTimeout.screenTimeoutLyricEvidenceGraceUntilElapsedMs =
                     SystemClock.elapsedRealtime() + SCREEN_TIMEOUT_MODEL_EVIDENCE_GRACE_MS;
             long now = SystemClock.elapsedRealtime();
@@ -3041,7 +3047,8 @@ public final class LockscreenLyricsModule extends XposedModule {
                 storedPosition,
                 computedPosition,
                 speed,
-                lastPositionUpdateTime);
+                lastPositionUpdateTime,
+                systemUiTrackChanged);
         return true;
     }
 
@@ -3512,7 +3519,7 @@ public final class LockscreenLyricsModule extends XposedModule {
                         .append("#")
                         .append(objectId(line))
                         .append(" ")
-                        .append(shortenForLog(line.text));
+                        .append(describeLyricTextForLog(line.text));
             }
         }
 
@@ -3538,7 +3545,7 @@ public final class LockscreenLyricsModule extends XposedModule {
                         .append("#")
                         .append(objectId(officialLine))
                         .append(" ")
-                        .append(shortenForLog(officialLine.text));
+                        .append(describeLyricTextForLog(officialLine.text));
             }
         }
         int focusIndex = model.lines.size() > 108 ? 105 : Math.max(0, model.lines.size() - 1);
@@ -3680,17 +3687,13 @@ public final class LockscreenLyricsModule extends XposedModule {
         // session generation. Invalidate the previous payload binding here so returning
         // to the same cached song starts a fresh visual clock instead of inheriting the
         // intermediate track's elapsed offset.
-        playbackController.clearPlaybackClockTrackKey();
-        playbackController.clearSeedlingActiveLyricHint();
+        long now = SystemClock.elapsedRealtime();
+        playbackController.resetClockForTrackChange(now);
         activeLyrics.clearActiveRendererTargets();
         activeLyrics.setActiveRendererWordLine(null);
         activeLyrics.clearActiveLine();
-        long now = SystemClock.elapsedRealtime();
-        playbackController.resetPlaybackPosition(now);
         recyclerState.resetForTrackChange();
-        playbackController.startTrackResetGuard(now);
         recyclerState.clearOfficialIndexObservation();
-        playbackController.armTrackResetGuard(now);
         if (playbackController.claimTrackResetLog(now)) {
             info(BridgeDebugArea.MEDIA, BridgeEvents.SESSION_REDUCED,
                     "Reset SystemUI lyric playback position after " + reason
@@ -3759,7 +3762,8 @@ public final class LockscreenLyricsModule extends XposedModule {
                 storedPosition,
                 computedPosition,
                 speed,
-                playbackState.getLastPositionUpdateTime());
+                playbackState.getLastPositionUpdateTime(),
+                false);
     }
 
     private void rememberSystemUiPlaybackState(
@@ -3767,17 +3771,31 @@ public final class LockscreenLyricsModule extends XposedModule {
             long storedPosition,
             long computedPosition,
             float speed,
-            long lastPositionUpdateTime) {
-        long previousPosition = estimatePlaybackPositionMillis();
-        long now = SystemClock.elapsedRealtime();
-        if (playbackController.shouldIgnoreStalePlaybackPositionAfterTrackReset(
-                state,
-                previousPosition,
-                storedPosition,
-                computedPosition,
-                lastPositionUpdateTime,
-                now)) {
-            playbackController.commitStalePlaybackState(state, speed, now);
+            long lastPositionUpdateTime,
+            boolean syntheticAnchor) {
+        long previousPosition;
+        long nextPosition = storedPosition >= 0 ? storedPosition : computedPosition;
+        boolean stale;
+        boolean likelyTrackRestart = false;
+        // The estimate, the stale/restart decision and the commit form one read-modify-write.
+        synchronized (playbackController.playbackClockLock) {
+            previousPosition = estimatePlaybackPositionMillis();
+            long now = SystemClock.elapsedRealtime();
+            stale = playbackController.shouldIgnoreStalePlaybackPositionAfterTrackReset(
+                    state, previousPosition, storedPosition, computedPosition,
+                    lastPositionUpdateTime, now);
+            if (stale) {
+                playbackController.commitStalePlaybackState(state, speed, now);
+            } else {
+                likelyTrackRestart = isPlaybackStateInMotion(state)
+                        && LockscreenIntegrationPolicy.isLikelyPlaybackTrackRestart(
+                        previousPosition,
+                        computedPosition);
+                computedPosition = playbackController.commitPlaybackState(state, speed,
+                        previousPosition, computedPosition, nextPosition, syntheticAnchor);
+            }
+        }
+        if (stale) {
             playbackController.maybeLogIgnoredStalePlaybackPositionAfterTrackReset(
                     storedPosition,
                     computedPosition,
@@ -3785,32 +3803,12 @@ public final class LockscreenLyricsModule extends XposedModule {
             screenTimeout.updateScreenTimeoutWakeLock(currentApplicationContext());
             return;
         }
-        boolean likelyTrackRestart = isPlaybackStateInMotion(state)
-                && LockscreenIntegrationPolicy.isLikelyPlaybackTrackRestart(
-                previousPosition,
-                computedPosition);
         if (likelyTrackRestart) {
             playbackController.clearSeedlingActiveLyricHint();
             activeLyrics.clearActiveRendererTargets();
             activeLyrics.setActiveRendererWordLine(null);
             beginOfficialLyricTrackHandoff("playback position reset");
         }
-        long rawComputedPosition = computedPosition;
-        computedPosition = LockscreenIntegrationPolicy.smoothPlayingPosition(
-                playbackController.lastSystemUiPlaybackState,
-                state,
-                previousPosition,
-                computedPosition,
-                LyricTimingTuningConstants.LyricGeneral.PLAYBACK_SMALL_CORRECTION_MS);
-        if (computedPosition != rawComputedPosition) {
-            info(BridgeDebugArea.MEDIA, BridgeEvents.DETAIL,
-                    "Smoothed small playback clock correction, previousPosition="
-                            + previousPosition
-                            + ", rawPosition=" + rawComputedPosition
-                            + ", acceptedPosition=" + computedPosition);
-        }
-        long nextPosition = storedPosition >= 0 ? storedPosition : computedPosition;
-        playbackController.commitPlaybackState(state, speed, computedPosition, nextPosition);
         playbackController.maybeLogSeedlingPlaybackState(state, nextPosition, computedPosition, speed);
         long activePosition = resolvePlaybackStateActivePosition(
                 state,
@@ -3910,7 +3908,7 @@ public final class LockscreenLyricsModule extends XposedModule {
                     + ", targetPosition=" + position
                     + ", targetLineIndex=" + targetLineIndex
                     + ", targetAdapterIndex=" + targetAdapterIndex
-                    + ", line=" + shortenForLog(line.normalizedText));
+                    + ", line=" + describeLyricTextForLog(line.normalizedText));
         }
     }
 
@@ -3964,17 +3962,9 @@ public final class LockscreenLyricsModule extends XposedModule {
         if (snapshot != null && snapshot.snapshotPositionMillis >= 0L) {
             return snapshot.snapshotPositionMillis;
         }
-        long base = playbackController.lastComputedPositionMs;
-        long elapsed = playbackController.lastComputedPositionElapsedMs;
-        if (base >= 0 && (!playbackController.lastPlaybackIsPlaying || elapsed < 0)) {
-            return base;
-        }
-        if (base >= 0 && elapsed >= 0) {
-            long delta = SystemClock.elapsedRealtime() - elapsed;
-            if (delta >= 0) {
-                return Math.max(0L, base + (long) (playbackController.lastPlaybackSpeed * delta));
-            }
-            return base;
+        long clock = playbackController.clockPositionAt(SystemClock.elapsedRealtime());
+        if (clock >= 0L) {
+            return clock;
         }
 
         WordLyricModel model = currentWordLyricModel;
@@ -6220,8 +6210,8 @@ public final class LockscreenLyricsModule extends XposedModule {
                         + ", reason=" + reason
                         + ", adapterPosition=" + adapterPosition
                         + ", drawIndex=" + drawIndex
-                        + ", text=" + shortenForLog(normalizedText)
-                        + ", line=" + LyricModelTraceSupport.describeWordLine(line, false));
+                        + ", text=" + describeLyricTextForLog(normalizedText)
+                        + ", line=" + LyricModelTraceSupport.describeWordLineForLog(line));
     }
 
     private WordLine resolveRecyclerVisualActiveLyricLine(
@@ -7833,7 +7823,7 @@ public final class LockscreenLyricsModule extends XposedModule {
                 + ", itemTop=" + (itemView == null ? -1 : itemView.getTop())
                 + ", itemHeight=" + (itemView == null ? -1 : itemView.getHeight())
                 + ", viewId=" + objectId(view)
-                + ", text=" + shortenForLog(normalizedText)
+                + ", text=" + describeLyricTextForLog(normalizedText)
                 + ", slot=" + describeDecisionLine(model, slotLine)
                 + ", indexed=" + describeDecisionLine(model, indexedLine)
                 + ", official=" + describeDecisionLine(model, officialLine)
@@ -7853,7 +7843,7 @@ public final class LockscreenLyricsModule extends XposedModule {
         }
         lastTextViewSpanLogAt = now;
         info(BridgeDebugArea.MEDIA, BridgeEvents.DETAIL, "Observed active lyric TextView at position=" + position
-                + ", line=" + line
+                + ", line=" + describeLyricTextForLog(line)
                 + ", view=" + (view == null ? "null" : view.getClass().getName()));
     }
 
@@ -7892,7 +7882,7 @@ public final class LockscreenLyricsModule extends XposedModule {
                 + ", focused=" + (frame != null && frame.focused)
                 + ", activeIndex=" + (frame == null ? -1 : frame.activeIndex)
                 + ", scaleActiveIndex=" + (frame == null ? -1 : frame.scaleActiveIndex)
-                + ", line=" + (wordLine == null ? "" : wordLine.text)
+                + ", line=" + describeLyricTextForLog(wordLine == null ? "" : wordLine.text)
                 + ", timing=" + (wordLine == null ? "" : wordLine.timingMode)
                 + ", hasTranslation=" + (wordLine != null && !TextUtils.isEmpty(wordLine.translation))
                 + ", view=" + describeViewForLog(view));
@@ -7952,7 +7942,7 @@ public final class LockscreenLyricsModule extends XposedModule {
                 + ", attached=" + attached
                 + ", visible=" + visible
                 + ", updated=" + updated
-                + ", line=" + line);
+                + ", line=" + describeLyricTextForLog(line));
     }
 
     // ===== 设置应用、翻译按钮与翻译设置 =====

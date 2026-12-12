@@ -42,6 +42,23 @@ public final class SystemUiLoadLyricPolicyTest {
     }
 
     @Test
+    public void onlyConfirmedNoLyricClearsWithoutRetention() {
+        assertEquals(
+                SystemUiLoadLyricPolicy.Action.CLEAR_CONFIRMED_NO_LYRIC,
+                SystemUiLoadLyricPolicy.decide(false, true));
+        assertEquals(
+                SystemUiLoadLyricPolicy.Action.CLEAR_PROVIDER,
+                SystemUiLoadLyricPolicy.decide(false, false));
+        // A usable lyric always wins over a stray flag.
+        assertEquals(
+                SystemUiLoadLyricPolicy.Action.ACCEPT_PAYLOAD,
+                SystemUiLoadLyricPolicy.decide(true, true));
+        assertTrue(SystemUiLoadLyricPolicy.decide(false, true).confirmedNoLyric());
+        assertFalse(SystemUiLoadLyricPolicy.decide(false, false).confirmedNoLyric());
+        assertFalse(SystemUiLoadLyricPolicy.decide(false).confirmedNoLyric());
+    }
+
+    @Test
     public void metadataRewriteUsesNullSafeInequality() {
         assertTrue(SystemUiLoadLyricPolicy.shouldRewriteMetadataLyricInfo(null, "{}"));
         assertFalse(SystemUiLoadLyricPolicy.shouldRewriteMetadataLyricInfo("{}", "{}"));
