@@ -60,6 +60,12 @@ Bridge accepts a payload only when `lyric` or `rawLyric` contains a valid timed 
 payload can enter the Bridge parser, but players should still publish line-timed `lyric`, because
 the stock SystemUI list is the primary consumer.
 
+A payload without a timed lyric is treated as a short gap while the same track's lyric reloads, so
+Bridge keeps showing the current lyric. To state that a track has no lyric (a user's choice, a
+pure-music track), publish `"noLyric": true` together with a non-empty `noLyricReason`; Bridge 5.2.0
+and later then remove the current lyric at once. Do not set `noLyricReason` while a lyric is still
+loading.
+
 Example:
 
 ```json
@@ -94,6 +100,7 @@ envelope marker.
 | `trackKey` | string | Stable identity key used to reject stale same-session payloads. |
 | `sessionGeneration` | positive integer | Monotonic generation incremented on a real track change. |
 | `album` | string | Optional identity/display context. |
+| `noLyricReason` | string | With `"noLyric": true`, states the track has no lyric; Bridge 5.2.0+ removes the current lyric at once (see §2). |
 
 For compatibility with existing official payloads, Bridge also recognizes `translatedLyric`,
 `translateLyric`, `transLyric`, `lyricTranslation`, `translationLrc`, `transLrc`, and
