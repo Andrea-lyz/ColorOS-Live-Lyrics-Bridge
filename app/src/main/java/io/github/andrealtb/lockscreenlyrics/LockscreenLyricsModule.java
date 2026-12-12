@@ -2653,8 +2653,8 @@ public final class LockscreenLyricsModule extends XposedModule {
                 normalizedPayload = LyricInfoContract.normalizeOfficialLyricInfo(
                         normalizedPayload.lyricInfo);
                 LyricInfoContract.Payload payload = normalizedPayload.payload;
-                SystemUiLoadLyricPolicy.Action loadAction =
-                        SystemUiLoadLyricPolicy.decide(payload != null);
+                SystemUiLoadLyricPolicy.Action loadAction = SystemUiLoadLyricPolicy.decide(
+                        payload != null, LyricInfoContract.isConfirmedNoLyric(lyricInfo));
                 if (loadAction == SystemUiLoadLyricPolicy.Action.ACCEPT_PAYLOAD) {
                     // Keep the pre-cleanup metadata for the settings replay. The vendor will run
                     // this hook again, so it must see the original lyricInfo and apply the
@@ -2718,7 +2718,7 @@ public final class LockscreenLyricsModule extends XposedModule {
                                     title,
                                     artist,
                                     buildTrackKey(title, artist));
-                            clearCurrentLyricProvider(title, artist);
+                            clearCurrentLyricProvider(title, artist, loadAction.confirmedNoLyric());
                         }
                     }
                 }
@@ -2930,11 +2930,11 @@ public final class LockscreenLyricsModule extends XposedModule {
     }
 
     private void clearCurrentLyricProvider() {
-        clearCurrentLyricProvider("", "");
+        clearCurrentLyricProvider("", "", false);
     }
 
-    private void clearCurrentLyricProvider(String title, String artist) {
-        if (shouldRetainLyricModelDuringTransientLyricInfoMiss(title, artist)) {
+    private void clearCurrentLyricProvider(String title, String artist, boolean confirmedNoLyric) {
+        if (!confirmedNoLyric && shouldRetainLyricModelDuringTransientLyricInfoMiss(title, artist)) {
             screenTimeout.screenTimeoutLyricEvidenceGraceUntilElapsedMs =
                     SystemClock.elapsedRealtime() + SCREEN_TIMEOUT_MODEL_EVIDENCE_GRACE_MS;
             long now = SystemClock.elapsedRealtime();
