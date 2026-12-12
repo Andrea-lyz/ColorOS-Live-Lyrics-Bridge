@@ -6,11 +6,25 @@ import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-final class TrackIdentity {
+public final class TrackIdentity {
     private static final String[] SALT_RELAY_SEPARATORS = {
             " - ",
             " – ",
             " — "
+    };
+    // Live-lyric composites also use a spaced pipe. Kept apart from the Salt relay and LRC [ti]
+    // separators so those existing parsers do not start splitting on it.
+    private static final String[] COMPOSITE_SEPARATORS = {
+            " - ",
+            " – ",
+            " — ",
+            " | "
+    };
+    private static final String[] TIGHT_RELAY_SEPARATORS = {
+            "-",
+            "–",
+            "—",
+            "|"
     };
 
     private static final Pattern CONTENT_RATING_SUFFIX = Pattern.compile(
@@ -127,7 +141,290 @@ final class TrackIdentity {
                 && matchesHintKey(hintKey, buildKey(identity.title, identity.artist));
     }
 
-    private static String[] splitKey(String key) {
+    public static boolean isBlankDisplayText(CharSequence text) {
+        if (text == null || text.length() == 0) {
+            return true;
+        }
+        for (int i = 0; i < text.length(); i++) {
+            char ch = text.charAt(i);
+            if (!Character.isWhitespace(ch)
+                    && ch != '\u00A0'
+                    && ch != '\u200B'
+                    && ch != '\u200C'
+                    && ch != '\u200D'
+                    && ch != '\u2060'
+                    && ch != '\uFEFF'
+                    && ch != '\u3000') {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Matches composite Bluetooth/car/relay artist fields carrying both song title and artist in
+     * either order ({@code "Artist - Title"}, {@code "Title - Artist"}, {@code "Title-Artist"},
+     * {@code "Artist-Title"}) against a canonical {@code title|artist} hint key.
+     */
+    static boolean compositeArtistMatchesHint(String compositeArtist, String hintKey) {
+        if (isBlankDisplayText(compositeArtist) || hintKey == null || hintKey.isEmpty()) {
+            return false;
+        }
+        String[] hint = splitKey(hintKey);
+        if (hint[0].isEmpty()) {
+            return false;
+        }
+        String trimmed = compositeArtist.trim();
+        if (matchesCompositeSplit(trimmed, COMPOSITE_SEPARATORS, hintKey, hint)
+                || matchesCompositeSplit(trimmed, TIGHT_RELAY_SEPARATORS, hintKey, hint)) {
+            return true;
+        }
+        // Fallback when composite artist embeds extra album/edition suffix alongside title and artist.
+        if (!hint[1].isEmpty() && !artistsMatch(hint[1], normalizeComponent(trimmed))) {
+            String compactComposite = compactToken(trimmed);
+            String compactTitle = compactToken(hint[0]);
+            String compactArtist = compactToken(hint[1]);
+            // One-character tokens occur inside unrelated names too often to prove anything.
+            if (compactTitle.length() >= 2
+                    && compactArtist.length() >= 2
+                    && compactContainsDistinctPair(compactComposite, compactTitle, compactArtist)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Checks whether an incoming artist field carries the expected song title either directly
+     * (e.g. car/Bluetooth lyric mode sets {@code artist = title}) or as the left component of a
+     * composite string such as {@code "Title - Artist"} or {@code "Title - Album"}.
+     */
+    static boolean artistCarriesTrackTitle(String incomingArtist, String expectedTitle) {
+        if (isBlankDisplayText(incomingArtist) || isBlankDisplayText(expectedTitle)) {
+            return false;
+        }
+        String normExpectedTitle = normalizeTitle(expectedTitle);
+        if (normExpectedTitle.isEmpty()) {
+            return false;
+        }
+        String trimmed = incomingArtist.trim();
+        if (titlesMatch(normExpectedTitle, normalizeTitle(trimmed))) {
+            return true;
+        }
+        String[] parts = splitFirstComposite(trimmed, COMPOSITE_SEPARATORS);
+        if (parts == null) {
+            parts = splitFirstComposite(trimmed, TIGHT_RELAY_SEPARATORS);
+        }
+        return parts != null && titlesMatch(normExpectedTitle, normalizeTitle(parts[0]));
+    }
+
+    static boolean isSwappedTitleAndArtist(String expectedArtist, String incomingTitle) {
+        String normExpectedArtist = normalizeComponent(expectedArtist);
+        return !normExpectedArtist.isEmpty()
+                && !isBlankDisplayText(incomingTitle)
+                && artistsMatch(normExpectedArtist, normalizeComponent(incomingTitle));
+    }
+
+    static boolean isSameArtist(String expectedArtist, String incomingArtist) {
+        String normExpectedArtist = normalizeComponent(expectedArtist);
+        String normIncomingArtist = normalizeComponent(incomingArtist);
+        return !normExpectedArtist.isEmpty()
+                && !normIncomingArtist.isEmpty()
+                && artistsMatch(normExpectedArtist, normIncomingArtist);
+    }
+
+    /**
+     * Detects car/Bluetooth/status-bar live-lyric updates whose text alone proves the expected
+     * track: the player places the current lyric line in {@code incomingTitle} and moves both the
+     * expected title and artist into {@code incomingArtist} ({@code "Title - Artist"},
+     * {@code "Artist - Title"}, {@code "Title | Artist"}), or combines them in
+     * {@code incomingTitle} ({@code "Title - Artist"} with a blank or unchanged artist).
+     *
+     * <p>An artist field carrying only the expected title is deliberately excluded; see
+     * {@link #isWeakLiveLyricInTitleIdentity}.
+     */
+    public static boolean isLiveLyricInTitleIdentity(
+            String expectedTitle,
+            String expectedArtist,
+            String incomingTitle,
+            String incomingArtist) {
+        if (isBlankDisplayText(expectedTitle) || isBlankDisplayText(incomingTitle)) {
+            return false;
+        }
+        String expectedKey = buildKey(expectedTitle, expectedArtist);
+        String actualKey = buildKey(incomingTitle, incomingArtist);
+        if (matchesHintKey(expectedKey, actualKey)) {
+            return false;
+        }
+        if (isSwappedTitleAndArtist(expectedArtist, incomingTitle)) {
+            return false;
+        }
+        if ((isBlankDisplayText(incomingArtist)
+                || isSameArtist(expectedArtist, incomingArtist)
+                || artistCarriesTrackTitle(incomingArtist, expectedTitle))
+                && compositeArtistMatchesHint(incomingTitle, expectedKey)) {
+            return true;
+        }
+        if (isBlankDisplayText(incomingArtist)) {
+            return false;
+        }
+        String normExpectedArtist = normalizeComponent(expectedArtist);
+        if (!normExpectedArtist.isEmpty()
+                && artistsMatch(normExpectedArtist, normalizeComponent(incomingArtist))) {
+            return false;
+        }
+        return compositeArtistMatchesHint(incomingArtist, expectedKey);
+    }
+
+    /**
+     * The incoming artist carries only the expected title ({@code artist = "Title"},
+     * {@code "Title - Album"} or a hyphen-joined prefix). A later track by an artist whose name
+     * equals or starts with the previous title has the same shape (for example the song "Queen"
+     * followed by a track by Queen), so this is never sufficient on its own: callers must add
+     * independent evidence such as an exact lyric line of the bound track or an unchanged album.
+     */
+    public static boolean isWeakLiveLyricInTitleIdentity(
+            String expectedTitle,
+            String expectedArtist,
+            String incomingTitle,
+            String incomingArtist) {
+        if (isBlankDisplayText(expectedTitle)
+                || isBlankDisplayText(incomingTitle)
+                || isBlankDisplayText(incomingArtist)
+                || normalizeComponent(expectedArtist).isEmpty()) {
+            return false;
+        }
+        if (matchesHintKey(
+                buildKey(expectedTitle, expectedArtist),
+                buildKey(incomingTitle, incomingArtist))
+                || isSwappedTitleAndArtist(expectedArtist, incomingTitle)
+                || isSameArtist(expectedArtist, incomingArtist)
+                || isLiveLyricInTitleIdentity(
+                        expectedTitle, expectedArtist, incomingTitle, incomingArtist)) {
+            return false;
+        }
+        return artistCarriesTrackTitle(incomingArtist, expectedTitle);
+    }
+
+    public static boolean isBlankTitleSameTrackMutation(
+            String expectedTitle,
+            String expectedArtist,
+            String incomingTitle,
+            String incomingArtist) {
+        if (isBlankDisplayText(expectedTitle)
+                || !isBlankDisplayText(incomingTitle)
+                || isBlankDisplayText(incomingArtist)) {
+            return false;
+        }
+        String expectedKey = buildKey(expectedTitle, expectedArtist);
+        return compositeArtistMatchesHint(incomingArtist, expectedKey)
+                || artistCarriesTrackTitle(incomingArtist, expectedTitle)
+                || isSameArtist(expectedArtist, incomingArtist);
+    }
+
+    private static boolean compactContainsDistinctPair(String composite, String a, String b) {
+        String longer = a.length() >= b.length() ? a : b;
+        String shorter = a.length() >= b.length() ? b : a;
+        int idx = composite.indexOf(longer);
+        if (idx < 0) {
+            return false;
+        }
+        String remainder = composite.substring(0, idx) + composite.substring(idx + longer.length());
+        return remainder.contains(shorter);
+    }
+
+    static boolean isLiveLyricInTitleCandidateNeedingTextCheck(
+            String expectedTitle,
+            String expectedArtist,
+            String incomingTitle,
+            String incomingArtist) {
+        if (isBlankDisplayText(expectedTitle) || isBlankDisplayText(incomingTitle)) {
+            return false;
+        }
+        String expectedKey = buildKey(expectedTitle, expectedArtist);
+        String actualKey = buildKey(incomingTitle, incomingArtist);
+        if (matchesHintKey(expectedKey, actualKey)) {
+            return false;
+        }
+        if (isSwappedTitleAndArtist(expectedArtist, incomingTitle)) {
+            return false;
+        }
+        return artistCarriesTrackTitle(incomingArtist, expectedTitle)
+                || isSameArtist(expectedArtist, incomingArtist);
+    }
+
+    private static boolean matchesCompositeSplit(
+            String value,
+            String[] separators,
+            String hintKey,
+            String[] hint) {
+        for (String separator : separators) {
+            int searchFrom = 1;
+            while (searchFrom < value.length() - separator.length()) {
+                int idx = value.indexOf(separator, searchFrom);
+                if (idx <= 0 || idx + separator.length() >= value.length()) {
+                    break;
+                }
+                String left = value.substring(0, idx).trim();
+                String right = value.substring(idx + separator.length()).trim();
+                if (!left.isEmpty() && !right.isEmpty()) {
+                    // Salt Player order: "Artist - Title"
+                    if (matchesHintKey(hintKey, buildKey(right, left))) {
+                        return true;
+                    }
+                    // QQ / NetEase / KuWo / Car lyric order: "Title - Artist"
+                    if (matchesHintKey(hintKey, buildKey(left, right))) {
+                        return true;
+                    }
+                    // When hint has no artist, accept either side matching title cleanly.
+                    if (hint[1].isEmpty()
+                            && (titlesMatch(hint[0], normalizeTitle(left))
+                            || titlesMatch(hint[0], normalizeTitle(right)))) {
+                        return true;
+                    }
+                }
+                searchFrom = idx + separator.length();
+            }
+        }
+        return false;
+    }
+
+    private static String[] splitFirstComposite(String value, String[] separators) {
+        int bestIndex = -1;
+        String bestSeparator = null;
+        for (String separator : separators) {
+            int idx = value.indexOf(separator);
+            if (idx > 0
+                    && idx + separator.length() < value.length()
+                    && (bestIndex < 0 || idx < bestIndex)) {
+                bestIndex = idx;
+                bestSeparator = separator;
+            }
+        }
+        if (bestIndex <= 0 || bestSeparator == null) {
+            return null;
+        }
+        String left = value.substring(0, bestIndex).trim();
+        String right = value.substring(bestIndex + bestSeparator.length()).trim();
+        if (left.isEmpty() || right.isEmpty()) {
+            return null;
+        }
+        return new String[]{left, right};
+    }
+
+    private static String compactToken(String value) {
+        String normalized = normalizeComponent(value);
+        StringBuilder compact = new StringBuilder(normalized.length());
+        for (int i = 0; i < normalized.length(); i++) {
+            char ch = normalized.charAt(i);
+            if (Character.isLetterOrDigit(ch)) {
+                compact.append(ch);
+            }
+        }
+        return compact.toString();
+    }
+
+    static String[] splitKey(String key) {
         String value = key == null ? "" : key;
         int separator = value.indexOf('|');
         if (separator < 0) {
