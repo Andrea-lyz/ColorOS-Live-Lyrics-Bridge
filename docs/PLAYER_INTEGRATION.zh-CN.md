@@ -56,6 +56,10 @@ MediaMetadata["lyricInfo"]
 Bridge 只有在 `lyric` 或 `rawLyric` 含合法时间标签时才接收 payload。虽然 raw-only payload
 可进入 Bridge 解析器，播放器仍应发布逐行 `lyric`，因为首要消费者是 SystemUI 官方列表。
 
+没有合法时间轴的 payload 会被当作同一首歌在重新加载歌词时的短暂缺失，Bridge 继续显示当前歌词。
+要声明某首歌确实没有歌词（用户确认无词、纯音乐），请同时写 `"noLyric": true` 和非空的
+`noLyricReason`，Bridge 5.2.0 起会立即撤下当前歌词。歌词还在加载时不要写 `noLyricReason`。
+
 示例：
 
 ```json
@@ -90,6 +94,7 @@ Bridge 只有在 `lyric` 或 `rawLyric` 含合法时间标签时才接收 payloa
 | `trackKey` | 字符串 | 拒绝同一会话中过期 payload 的稳定身份键。 |
 | `sessionGeneration` | 正整数 | 真实换曲时单调递增的代次。 |
 | `album` | 字符串 | 可选身份与展示上下文。 |
+| `noLyricReason` | 字符串 | 与 `"noLyric": true` 一起声明该曲无词；Bridge 5.2.0 起立即撤下当前歌词（见 §2）。 |
 
 为了兼容已有官方 payload，Bridge 还识别 `translatedLyric`、`translateLyric`、
 `transLyric`、`lyricTranslation`、`translationLrc`、`transLrc` 和 `translation`。
