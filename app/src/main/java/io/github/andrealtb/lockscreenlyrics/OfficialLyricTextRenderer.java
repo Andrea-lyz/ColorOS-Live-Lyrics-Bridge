@@ -825,7 +825,7 @@ final class OfficialLyricTextRenderer {
                 + ", animate=" + animate
                 + ", allowed=" + (frame != null && frame.rowScaleAnimationAllowed)
                 + ", startedAt=" + (line == null ? -1L : line.rowVisualScaleStartedAtMs)
-                + ", line=" + shortenForLog(line == null ? "" : line.normalizedText));
+                + ", line=" + describeLyricTextForLog(line == null ? "" : line.normalizedText));
     }
 
     private static float currentOfficialRowScale(WordLine line, long now) {

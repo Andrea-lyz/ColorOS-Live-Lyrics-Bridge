@@ -211,7 +211,7 @@ final class LyricLogDescriptions {
                 + "#"
                 + objectId(line)
                 + " time=" + LyricModelTraceSupport.formatLrcTime(line.timeMillis)
-                + " text=" + shortenForLog(line.text);
+                + " text=" + describeLyricTextForLog(line.text);
     }
 
     static String describeModelWindow(WordLyricModel model, int centerIndex, int radius) {
@@ -234,6 +234,18 @@ final class LyricLogDescriptions {
         return builder.toString();
     }
 
+    /**
+     * Lyric line, word or translation text for a debug log: length and hash only, so a capture
+     * can still correlate lines without carrying the lyric itself.
+     */
+    static String describeLyricTextForLog(String text) {
+        return LyricModelTraceSupport.describeSensitiveText(text);
+    }
+
+    /**
+     * Truncates module-owned diagnostic strings and in-memory throttle keys. Lyric text that
+     * reaches a log message goes through {@link #describeLyricTextForLog} instead.
+     */
     static String shortenForLog(String text) {
         if (text == null) {
             return "";
