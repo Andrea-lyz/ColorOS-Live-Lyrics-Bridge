@@ -24,6 +24,9 @@ public final class LyricInfoContract {
     public static final String JSON_SESSION_GENERATION = "sessionGeneration";
     /** Optional TTML document carrying duet sides and background vocals; see TtmlLyricOverlay. */
     public static final String JSON_TTML = "ttml";
+    public static final String JSON_NO_LYRIC = "noLyric";
+    /** Why a provider states the track has no lyric; see {@link #isConfirmedNoLyric}. */
+    public static final String JSON_NO_LYRIC_REASON = "noLyricReason";
     private static final String[] TRANSLATION_KEYS = {
             JSON_TRANSLATION_LYRIC,
             "translatedLyric",
@@ -133,6 +136,25 @@ public final class LyricInfoContract {
     /** Parses without normalizing lanes so display cleanup can run on complete candidates first. */
     static NormalizedPayload parseLyricInfo(String value) {
         return new NormalizedPayload(value, parse(value), false);
+    }
+
+    /**
+     * True when a provider states that the track has no lyric: {@code "noLyric": true} together
+     * with a {@code noLyricReason} (a user's "no lyric" choice, a pure-music track). A bare
+     * {@code noLyric} does not count: QQ Music derives it from an empty lyric field, so it is also
+     * set while a lyric is still loading. Callers check this only when the payload has no lyric.
+     */
+    public static boolean isConfirmedNoLyric(String value) {
+        if (value == null || !value.contains(JSON_NO_LYRIC_REASON)) {
+            return false;
+        }
+        try {
+            JSONObject object = new JSONObject(value);
+            return object.optBoolean(JSON_NO_LYRIC, false)
+                    && !object.optString(JSON_NO_LYRIC_REASON, "").trim().isEmpty();
+        } catch (Exception ignored) {
+            return false;
+        }
     }
 
     public static boolean containsTimedLrc(String value) {

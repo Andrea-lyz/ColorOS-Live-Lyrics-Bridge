@@ -10,7 +10,17 @@ import io.github.andrealtb.lockscreenlyrics.players.kuwo.KuWoMediaIdentityPolicy
 public final class SystemUiLoadLyricPolicy {
     public enum Action {
         ACCEPT_PAYLOAD,
-        CLEAR_PROVIDER
+        /** No usable lyric; the current model may be kept while the same track's lyric reloads. */
+        CLEAR_PROVIDER,
+        /**
+         * The provider confirmed the track has no lyric ({@code LyricInfoContract.isConfirmedNoLyric}),
+         * so the current model goes at once instead of being kept for the same track.
+         */
+        CLEAR_CONFIRMED_NO_LYRIC;
+
+        public boolean confirmedNoLyric() {
+            return this == CLEAR_CONFIRMED_NO_LYRIC;
+        }
     }
 
     private SystemUiLoadLyricPolicy() {
@@ -31,7 +41,14 @@ public final class SystemUiLoadLyricPolicy {
     }
 
     public static Action decide(boolean hasPayload) {
-        return hasPayload ? Action.ACCEPT_PAYLOAD : Action.CLEAR_PROVIDER;
+        return decide(hasPayload, false);
+    }
+
+    public static Action decide(boolean hasPayload, boolean confirmedNoLyric) {
+        if (hasPayload) {
+            return Action.ACCEPT_PAYLOAD;
+        }
+        return confirmedNoLyric ? Action.CLEAR_CONFIRMED_NO_LYRIC : Action.CLEAR_PROVIDER;
     }
 
     public static boolean shouldRewriteMetadataLyricInfo(
