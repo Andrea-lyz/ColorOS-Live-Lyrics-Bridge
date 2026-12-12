@@ -47,6 +47,11 @@
   - `l(animate, position)` 只加单调保护，不替换时钟。16.001.002 中它只有两个调用方：控制器入口（位置已对齐）和控制器投递的换行定时器。定时器传入的是按对齐位置算出的精确行时间；若在触发时改用即时读取的时钟，毫秒取整或低于 1x 的播放速度会让位置略早于行起点，换行被推迟到下一次进度更新。保护规则：带宽内的回退保持上一结果按播放速度外推的值，防止粗粒度进度播放器的行号回跳；更大的回退（seek）照常通过。
   - 控制器未能唯一解析时不做时钟对齐，`l()` 的单调保护照常生效。
   - 动画参数、当前索引/滚动事务、定时器和全部调用仍归 SystemUI；模块不新增调用、不投递自己的换行定时器，也不改变模块时钟的平滑规则。该对齐不校准播放器进度相对实际声音的固定偏移。
+- 模块播放时钟（`SystemUiPlaybackController` 唯一写入）：
+  - 同一曲目持续 PLAYING 时，与模块时钟相差不足 600ms 的新锚点不直接跳变，而以播放速度的 `PLAYBACK_CLOCK_SLEW_RATE`（10%）逐步追平（时钟在 0.9x–1.1x 间运行，不回退）。旧版直接丢弃这类修正，带内误差会一直保留到暂停或切歌；追平期间官方换行定时器（按 1x 安排）与模块时钟最多相差约 100ms。
+  - 切歌复位发明的 0 位置锚点不作为参照：复位后的第一个真实 PlaybackState 锚点原样采用，不做带内平滑。
+  - lyricInfo 晚于曲目本身到达时（异步 Provider），若 SystemUI 此前已显示同一标题/艺人，只绑定时钟，不再复位；时钟已由观察到曲目时的复位或播放器的重新起播锚点接管。否则复位会把时钟钉在 0，防旧位置门禁再把播放器的正确位置当作旧曲残留丢弃，逐字进度落后歌词延迟的时长。首个 metadata 即带歌词的新曲目、以及从无歌词中间曲目回到缓存歌曲时仍按曲目变化复位。
+  - 估算、旧位置门禁判断与提交在 `playbackClockLock` 内完成，SystemUI 主线程与歌词加载线程不再交错写入；绘制路径只读 volatile 字段。
 
 ## 诊断要求
 
@@ -58,5 +63,6 @@
 - 亮屏日志中不应再出现模块 `Primed LyricsRecyclerView`、`Force-aligned LyricsRecyclerView` 或 `Stabilized LyricsRecyclerView scroll`。
 - 插件加载后出现 `Hooked lyric position controller` 表示进度时钟对齐已启用；`Lyric position controller unresolved; timed lyric guard only` 表示降级为仅 `l()` 单调保护。
 - 开启 renderer debug 时，`NATIVE_CLOCK_ALIGNED` 记录 `source=controller|guard` 与 `deltaMs`；`|deltaMs|` 不应超过 600。
+- 开启 media debug 时，`Slewing small playback clock correction` 记录 `rawPosition` 与 `slewMs`；同一首歌中同号 `slewMs` 应在数秒内收敛到接近 0，而不是持续出现同一偏差。
 
 涉及 AOD 的后续修改仍需按照项目 `AGENTS.md` 中的 AOD 验证边界比较 attachment、prime、slot height、row scale、scroll 和 current lyric geometry。

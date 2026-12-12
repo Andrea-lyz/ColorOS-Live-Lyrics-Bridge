@@ -67,11 +67,14 @@ public final class NativeLyricClockPolicyTest {
         assertEquals(0, aligned.flipBacks());
         assertTrue(aligned.changes.size() > 10);
         for (long[] change : aligned.changes) {
-            long lateness = aligned.moduleClock(change[0])
-                    - VendorLyricListSimulation.lineStart((int) change[1]);
-            assertTrue("row " + change[1] + " changed early by " + -lateness, lateness >= 0L);
-            // One anchor interval (1003 ms) exceeds the vendor's 1 s timer horizon by 3 ms.
-            assertTrue("row " + change[1] + " changed late by " + lateness, lateness <= 5L);
+            long lateness = change[2] - VendorLyricListSimulation.lineStart((int) change[1]);
+            // The vendor times the next row at 1x from the aligned position while the module
+            // clock may be slewing at 0.9x-1.1x, so a row can switch up to a tenth of the 1 s
+            // timer horizon off the module clock (plus 3 ms: one anchor interval is 1003 ms).
+            assertTrue("row " + change[1] + " changed early by " + -lateness,
+                    lateness >= -SLEW_TIMER_DRIFT_MS);
+            assertTrue("row " + change[1] + " changed late by " + lateness,
+                    lateness <= SLEW_TIMER_DRIFT_MS);
         }
     }
 
@@ -85,18 +88,56 @@ public final class NativeLyricClockPolicyTest {
         assertEquals(0, aligned.flipBacks());
         assertTrue(aligned.changes.size() > 10);
         for (long[] change : aligned.changes) {
-            long lateness = aligned.moduleClock(change[0])
-                    - VendorLyricListSimulation.lineStart((int) change[1]);
-            assertTrue("row " + change[1] + " changed late by " + lateness, lateness <= 5L);
+            long lateness = change[2] - VendorLyricListSimulation.lineStart((int) change[1]);
+            assertTrue("row " + change[1] + " changed late by " + lateness,
+                    lateness <= SLEW_TIMER_DRIFT_MS);
         }
+    }
+
+    @Test
+    public void moduleClockFollowsAPlayerStallInsteadOfHoldingItsOffset() {
+        // Coarse 400 ms anchors every 1003 ms; the decoder stalls 300 ms at 20 s without leaving
+        // PLAYING. Every later anchor is inside the 600 ms band, so the former hold kept the
+        // word clock 163 ms ahead of the audio until the next pause or track change.
+        assertTrue(maxLeadOverDecoderAfterStall(false) > 100L);
+        assertTrue(maxLeadOverDecoderAfterStall(true) <= 5L);
+    }
+
+    private static final float SLEW_RATE =
+            LyricTimingTuningConstants.LyricGeneral.PLAYBACK_CLOCK_SLEW_RATE;
+    private static final long SLEW_TIMER_DRIFT_MS = (long) (SLEW_RATE * 1_000L) + 5L;
+
+    private static long maxLeadOverDecoderAfterStall(boolean slew) {
+        long base = -1L;
+        long at = -1L;
+        long pending = 0L;
+        long maxLead = Long.MIN_VALUE;
+        for (long now = 100_000L; now < 160_000L; now += 1_003L) {
+            long decoder = 137L + (now - 100_000L) - (now >= 120_000L ? 300L : 0L);
+            long anchor = decoder / 400L * 400L;
+            long previous = base < 0L ? -1L : LockscreenIntegrationPolicy.slewedPlayingPosition(
+                    base, now - at, 1f, pending, SLEW_RATE);
+            long accepted = LockscreenIntegrationPolicy.playingClockAnchor(
+                    previous < 0L ? -1 : 3, 3, previous, anchor, BAND, false);
+            pending = slew ? anchor - accepted : 0L;
+            base = accepted;
+            at = now;
+            // Sample after the clock had time to meet the stall (600 ms at 0.1x needs 6 s).
+            for (long t = now; now >= 130_000L && t < now + 1_003L; t += 50L) {
+                long module = LockscreenIntegrationPolicy.slewedPlayingPosition(
+                        base, t - at, 1f, pending, SLEW_RATE);
+                maxLead = Math.max(maxLead, module - (137L + (t - 100_000L) - 300L));
+            }
+        }
+        return maxLead;
     }
 
     /**
      * The vendor immersive loop (SystemUIPlugin 16.001.002 {@code u(Long, boolean)} and
      * {@code LyricsRecyclerView} timed method): each position update selects the row by binary
      * search and posts a timer for the next row when it is under one second away. Anchors model a
-     * player that republishes 400 ms position blocks every 1003 ms; the module clock applies the
-     * existing same-state small-correction hold.
+     * player that republishes 400 ms position blocks every 1003 ms; the module clock slews in
+     * same-state small corrections. Each change records {time, row, module clock at that time}.
      */
     private static final class VendorLyricListSimulation {
         static final int LINE_COUNT = 24;
@@ -112,6 +153,7 @@ public final class NativeLyricClockPolicyTest {
         private final float speed;
         private long moduleBase = -1L;
         private long moduleAt = -1L;
+        private long moduleSlew;
         private int index = -1;
         private long guardPosition = -1L;
         private long guardAt = -1L;
@@ -147,7 +189,8 @@ public final class NativeLyricClockPolicyTest {
         }
 
         long moduleClock(long now) {
-            return moduleBase < 0L ? -1L : moduleBase + (long) ((now - moduleAt) * speed);
+            return moduleBase < 0L ? -1L : LockscreenIntegrationPolicy.slewedPlayingPosition(
+                    moduleBase, now - moduleAt, speed, moduleSlew, SLEW_RATE);
         }
 
         int flipBacks() {
@@ -167,8 +210,9 @@ public final class NativeLyricClockPolicyTest {
 
         private void observeModuleAnchor(long now, long anchor) {
             long previous = moduleClock(now);
-            long accepted = LockscreenIntegrationPolicy.smoothPlayingPosition(
-                    previous < 0L ? -1 : 3, 3, previous, anchor, BAND);
+            long accepted = LockscreenIntegrationPolicy.playingClockAnchor(
+                    previous < 0L ? -1 : 3, 3, previous, anchor, BAND, false);
+            moduleSlew = anchor - accepted;
             moduleBase = accepted;
             moduleAt = now;
         }
@@ -197,7 +241,7 @@ public final class NativeLyricClockPolicyTest {
             }
             int row = lineAt(position);
             if (row >= 0 && row != index) {
-                changes.add(new long[] {now, row});
+                changes.add(new long[] {now, row, moduleClock(now)});
                 index = row;
             }
         }

@@ -157,6 +157,77 @@ public final class LockscreenIntegrationPolicy {
         return candidatePosition;
     }
 
+    /**
+     * Anchor position the playing clock restarts from. Inside the small-correction band it is the
+     * local clock, so the clock never steps (see {@link #smoothPlayingPosition}); the difference to
+     * the candidate is then slewed in by {@link #slewedPlayingPosition} instead of being dropped.
+     * An anchor invented by a track reset is no reference: the first real anchor after it is
+     * taken as is.
+     */
+    static long playingClockAnchor(
+            int previousState,
+            int state,
+            long previousPosition,
+            long candidatePosition,
+            long correctionThresholdMillis,
+            boolean previousAnchorSynthetic) {
+        if (previousAnchorSynthetic) {
+            return candidatePosition;
+        }
+        return smoothPlayingPosition(
+                previousState,
+                state,
+                previousPosition,
+                candidatePosition,
+                correctionThresholdMillis);
+    }
+
+    /**
+     * Playing clock: the anchor extrapolated at {@code speed}, plus the part of {@code slewMillis}
+     * applied so far at {@code slewRate} of the playback rate. While a correction is pending the
+     * clock runs between (1 - rate) and (1 + rate) times the playback speed, so it converges on
+     * the player's anchor without stepping and never runs backward.
+     */
+    static long slewedPlayingPosition(
+            long anchorPosition,
+            long elapsedSinceAnchor,
+            float speed,
+            long slewMillis,
+            float slewRate) {
+        long linear = anchorPosition + (long) (speed * elapsedSinceAnchor);
+        if (slewMillis == 0L
+                || elapsedSinceAnchor <= 0L
+                || !(speed > 0f)
+                || !(slewRate > 0f)
+                || Float.isInfinite(speed)) {
+            return linear;
+        }
+        long applied = Math.min(
+                Math.abs(slewMillis),
+                (long) (speed * slewRate * elapsedSinceAnchor));
+        return slewMillis > 0L ? linear + applied : linear - applied;
+    }
+
+    /**
+     * True when a lyric payload arrives for the track SystemUI already showed before it, as when
+     * an asynchronous provider publishes lyrics seconds after the track started. The clock already
+     * runs for that track (restarted when SystemUI observed it, or re-anchored by the player's
+     * restart position), so the payload binds the clock instead of restarting it: a restart here
+     * would pin the clock to 0 and the stale-position guard would then discard the player's
+     * correct position. A payload for a newly shown track (including a return from a no-lyric
+     * track) still restarts it.
+     */
+    static boolean isPayloadForAlreadyObservedTrack(
+            String lastObservedTitle,
+            String lastObservedArtist,
+            String observedTitle,
+            String observedArtist) {
+        return observedTitle != null
+                && !observedTitle.trim().isEmpty()
+                && TrackIdentity.buildKey(observedTitle, observedArtist).equals(
+                TrackIdentity.buildKey(lastObservedTitle, lastObservedArtist));
+    }
+
     static boolean isLikelyPlaybackTrackRestart(long previousPosition, long nextPosition) {
         return previousPosition >= 8_000L
                 && nextPosition >= 0L

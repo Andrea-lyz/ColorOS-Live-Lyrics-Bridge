@@ -145,8 +145,17 @@ final class LyricTimingTuningConstants {
         /** Position-delta threshold that counts as a "jump" for lyric playback. */
         static final long PLAYBACK_POSITION_JUMP_MS = 1_500L;
 
-        /** Small backward clock corrections ignored while a track remains playing. */
+        /**
+         * Clock corrections in either direction below this are slewed in, not stepped, while a
+         * track remains playing; larger ones (seek, restart) are taken as is.
+         */
         static final long PLAYBACK_SMALL_CORRECTION_MS = 600L;
+
+        /**
+         * Rate, as a fraction of the playback speed, at which a small correction is slewed in:
+         * the clock runs at 0.9x-1.1x until it meets the player's anchor (600 ms within 6 s).
+         */
+        static final float PLAYBACK_CLOCK_SLEW_RATE = 0.1f;
 
         /** Maximum number of retry passes for the bound-frame reconciliation loop. */
         static final int BOUND_FRAME_RETRY_MAX = 4;
