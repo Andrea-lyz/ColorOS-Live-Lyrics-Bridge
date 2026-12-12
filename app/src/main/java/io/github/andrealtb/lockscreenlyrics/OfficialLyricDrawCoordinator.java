@@ -285,7 +285,8 @@ final class OfficialLyricDrawCoordinator {
                         "frame-miss-suppressed",
                         textView,
                         model,
-                        "text=" + shortenForLog(host.normalizedTextOf(textView)));
+                        "text=" + LyricModelTraceSupport.describeSensitiveText(
+                                host.normalizedTextOf(textView)));
                 // Once this bound item belongs to the authoritative custom model, never alternate
                 // between custom and official pixels from one frame to the next. A transient bind
                 // mismatch is safer as one blank frame than a large official row flashing through.
@@ -351,13 +352,5 @@ final class OfficialLyricDrawCoordinator {
             }
             return proceed.proceed();
         }
-    }
-
-    private static String shortenForLog(String text) {
-        if (text == null) {
-            return "";
-        }
-        String normalized = text.replace('\n', ' ').replace('\r', ' ').trim();
-        return normalized.length() <= 80 ? normalized : normalized.substring(0, 77) + "...";
     }
 }

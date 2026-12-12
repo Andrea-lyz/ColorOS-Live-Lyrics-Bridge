@@ -3534,7 +3534,7 @@ public final class LockscreenLyricsModule extends XposedModule {
                         .append("#")
                         .append(objectId(line))
                         .append(" ")
-                        .append(shortenForLog(line.text));
+                        .append(describeLyricTextForLog(line.text));
             }
         }
 
@@ -3560,7 +3560,7 @@ public final class LockscreenLyricsModule extends XposedModule {
                         .append("#")
                         .append(objectId(officialLine))
                         .append(" ")
-                        .append(shortenForLog(officialLine.text));
+                        .append(describeLyricTextForLog(officialLine.text));
             }
         }
         int focusIndex = model.lines.size() > 108 ? 105 : Math.max(0, model.lines.size() - 1);
@@ -3932,7 +3932,7 @@ public final class LockscreenLyricsModule extends XposedModule {
                     + ", targetPosition=" + position
                     + ", targetLineIndex=" + targetLineIndex
                     + ", targetAdapterIndex=" + targetAdapterIndex
-                    + ", line=" + shortenForLog(line.normalizedText));
+                    + ", line=" + describeLyricTextForLog(line.normalizedText));
         }
     }
 
@@ -6242,8 +6242,8 @@ public final class LockscreenLyricsModule extends XposedModule {
                         + ", reason=" + reason
                         + ", adapterPosition=" + adapterPosition
                         + ", drawIndex=" + drawIndex
-                        + ", text=" + shortenForLog(normalizedText)
-                        + ", line=" + LyricModelTraceSupport.describeWordLine(line, false));
+                        + ", text=" + describeLyricTextForLog(normalizedText)
+                        + ", line=" + LyricModelTraceSupport.describeWordLineForLog(line));
     }
 
     private WordLine resolveRecyclerVisualActiveLyricLine(
@@ -7855,7 +7855,7 @@ public final class LockscreenLyricsModule extends XposedModule {
                 + ", itemTop=" + (itemView == null ? -1 : itemView.getTop())
                 + ", itemHeight=" + (itemView == null ? -1 : itemView.getHeight())
                 + ", viewId=" + objectId(view)
-                + ", text=" + shortenForLog(normalizedText)
+                + ", text=" + describeLyricTextForLog(normalizedText)
                 + ", slot=" + describeDecisionLine(model, slotLine)
                 + ", indexed=" + describeDecisionLine(model, indexedLine)
                 + ", official=" + describeDecisionLine(model, officialLine)
@@ -7875,7 +7875,7 @@ public final class LockscreenLyricsModule extends XposedModule {
         }
         lastTextViewSpanLogAt = now;
         info(BridgeDebugArea.MEDIA, BridgeEvents.DETAIL, "Observed active lyric TextView at position=" + position
-                + ", line=" + line
+                + ", line=" + describeLyricTextForLog(line)
                 + ", view=" + (view == null ? "null" : view.getClass().getName()));
     }
 
@@ -7914,7 +7914,7 @@ public final class LockscreenLyricsModule extends XposedModule {
                 + ", focused=" + (frame != null && frame.focused)
                 + ", activeIndex=" + (frame == null ? -1 : frame.activeIndex)
                 + ", scaleActiveIndex=" + (frame == null ? -1 : frame.scaleActiveIndex)
-                + ", line=" + (wordLine == null ? "" : wordLine.text)
+                + ", line=" + describeLyricTextForLog(wordLine == null ? "" : wordLine.text)
                 + ", timing=" + (wordLine == null ? "" : wordLine.timingMode)
                 + ", hasTranslation=" + (wordLine != null && !TextUtils.isEmpty(wordLine.translation))
                 + ", view=" + describeViewForLog(view));
@@ -7974,7 +7974,7 @@ public final class LockscreenLyricsModule extends XposedModule {
                 + ", attached=" + attached
                 + ", visible=" + visible
                 + ", updated=" + updated
-                + ", line=" + line);
+                + ", line=" + describeLyricTextForLog(line));
     }
 
     // ===== 设置应用、翻译按钮与翻译设置 =====
