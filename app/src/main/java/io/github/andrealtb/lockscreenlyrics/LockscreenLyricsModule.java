@@ -106,6 +106,7 @@ import io.github.andrealtb.lockscreenlyrics.players.kuwo.KuWoSystemUiRuntime;
 import io.github.andrealtb.lockscreenlyrics.systemui.lyrics.LyricsRecyclerFieldAccessor;
 import io.github.andrealtb.lockscreenlyrics.systemui.lyrics.LyricsRecyclerPolicy;
 import io.github.andrealtb.lockscreenlyrics.systemui.lyrics.SystemUiLoadLyricPolicy;
+import io.github.andrealtb.lockscreenlyrics.systemui.lyrics.SystemUiNativeLyricData;
 import io.github.libxposed.api.XposedInterface;
 import io.github.libxposed.api.XposedModule;
 
@@ -2603,6 +2604,7 @@ public final class LockscreenLyricsModule extends XposedModule {
         long loadEpoch = systemUiLyricPublicationGate.beginLoad();
         rememberOplusMediaDataManager(chain.getThisObject());
         Object[] normalizedArgs = null;
+        boolean clearNativeLyricLines = false;
         try {
             Object metadataArg = chain.getArg(1);
             if (metadataArg instanceof MediaMetadata) {
@@ -2655,6 +2657,7 @@ public final class LockscreenLyricsModule extends XposedModule {
                 LyricInfoContract.Payload payload = normalizedPayload.payload;
                 SystemUiLoadLyricPolicy.Action loadAction = SystemUiLoadLyricPolicy.decide(
                         payload != null, LyricInfoContract.isConfirmedNoLyric(lyricInfo));
+                clearNativeLyricLines = loadAction.confirmedNoLyric();
                 if (loadAction == SystemUiLoadLyricPolicy.Action.ACCEPT_PAYLOAD) {
                     // Keep the pre-cleanup metadata for the settings replay. The vendor will run
                     // this hook again, so it must see the original lyricInfo and apply the
@@ -2703,7 +2706,8 @@ public final class LockscreenLyricsModule extends XposedModule {
         } catch (Throwable t) {
             error("Failed to read SystemUI lyricInfo", t);
         }
-        return normalizedArgs == null ? chain.proceed() : chain.proceed(normalizedArgs);
+        Object loaded = normalizedArgs == null ? chain.proceed() : chain.proceed(normalizedArgs);
+        return clearNativeLyricLines ? SystemUiNativeLyricData.clearLyricLines(loaded) : loaded;
     }
 
     private LyricInfoContract.NormalizedPayload applyModuleContentCleanup(
