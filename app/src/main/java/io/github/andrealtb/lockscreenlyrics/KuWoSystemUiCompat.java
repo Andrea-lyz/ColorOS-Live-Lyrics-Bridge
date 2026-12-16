@@ -154,6 +154,9 @@ final class KuWoSystemUiCompat {
     private final PluginHookGenerationManager pluginGeneration;
     final KuWoSystemUiRuntime kuWoRuntime = new KuWoSystemUiRuntime();
     private volatile boolean oplusPluginMediaModelHookInstalled;
+    private volatile KuWoArtworkLookupTarget kuWoArtworkLookupTarget;
+    private final KuWoArtworkLookupTarget.PendingLookups<PendingKuWoArtworkLookup>
+            kuWoPendingArtworkLookups = new KuWoArtworkLookupTarget.PendingLookups<>();
     private volatile OplusPluginDexKitAdapter.Targets oplusPluginKuWoTargets;
     /** Immersive controller entry resolved in the same DexKit pass as the media-model targets. */
     volatile Method resolvedLyricPositionController;
@@ -212,21 +215,8 @@ final class KuWoSystemUiCompat {
      */
     void installKuWoArtworkSnapshotHook(Class<?> ownerClass) {
         try {
-            Method getArtwork = null;
-            Class<?> current = ownerClass;
-            while (current != null && getArtwork == null) {
-                for (Method candidate : current.getDeclaredMethods()) {
-                    if ("getArtWorkIconByMediaMetaData".equals(candidate.getName())
-                            && candidate.getParameterCount() == 2
-                            && candidate.getParameterTypes()[0] == MediaMetadata.class
-                            && candidate.getParameterTypes()[1] == String.class) {
-                        getArtwork = candidate;
-                        break;
-                    }
-                }
-                current = current.getSuperclass();
-            }
-            if (getArtwork == null) {
+            KuWoArtworkLookupTarget target = KuWoArtworkLookupTarget.resolve(ownerClass);
+            if (target == null) {
                 warn(
                         LyricLogFormatter.Area.SYSTEM_UI,
                         "lyric-policy",
@@ -234,13 +224,16 @@ final class KuWoSystemUiCompat {
                                 + " getArtWorkIconByMediaMetaData not found");
                 return;
             }
+            Method getArtwork = target.method;
             getArtwork.setAccessible(true);
+            kuWoArtworkLookupTarget = target;
             hook(getArtwork)
                     .setId(HOOK_ID_SYSTEMUI_ARTWORK_ICON)
                     .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
                     .intercept(this::onSystemUiKuWoArtworkLookup);
             infoAlways(BridgeDebugArea.BOOTSTRAP, BridgeEvents.HOOK_INSTALLED, "Hooked SystemUI media-metadata artwork lookup for KuWo cover snapshot: "
-                    + getArtwork.getDeclaringClass().getName());
+                    + getArtwork.getDeclaringClass().getName() + "#" + getArtwork.getName()
+                    + (target.suspending ? " (suspend)" : ""));
         } catch (Throwable t) {
             warn(
                     LyricLogFormatter.Area.SYSTEM_UI,
@@ -492,15 +485,36 @@ final class KuWoSystemUiCompat {
     }
 
     private Object onSystemUiKuWoArtworkLookup(XposedInterface.Chain chain) throws Throwable {
+        KuWoArtworkLookupTarget target = kuWoArtworkLookupTarget;
+        int metadataIndex = target == null ? 0 : target.metadataIndex;
+        int packageIndex = target == null ? 1 : target.packageIndex;
+        boolean suspending = target != null && target.suspending;
+        if (suspending && chain.getArg(metadataIndex) == null) {
+            // Either a resumed suspend lookup (the state machine re-enters with null arguments)
+            // or a native null-metadata call. Only the former was parked as a KuWo lookup.
+            Object stateMachine = chain.getArg(target.continuationIndex);
+            PendingKuWoArtworkLookup pending = kuWoPendingArtworkLookups.takeResumed(stateMachine);
+            Object result = chain.proceed();
+            if (pending == null) {
+                return result;
+            }
+            if (KuWoArtworkLookupTarget.isCoroutineSuspended(result)) {
+                kuWoPendingArtworkLookups.park(
+                        KuWoArtworkLookupTarget.completionOf(stateMachine), pending);
+                return result;
+            }
+            return completeKuWoArtworkLookup(pending.metadata, result);
+        }
+
         boolean kuwoLookup = false;
         MediaMetadata effectiveMetadata = null;
         Object[] proceedArgs = null;
         try {
-            Object packageNameArg = chain.getArg(1);
+            Object packageNameArg = chain.getArg(packageIndex);
             kuwoLookup = packageNameArg instanceof String
                     && KuWoMediaIdentityPolicy.isPlayerPackage((String) packageNameArg);
-            if (kuwoLookup && chain.getArg(0) instanceof MediaMetadata) {
-                effectiveMetadata = (MediaMetadata) chain.getArg(0);
+            if (kuwoLookup && chain.getArg(metadataIndex) instanceof MediaMetadata) {
+                effectiveMetadata = (MediaMetadata) chain.getArg(metadataIndex);
             }
             if (kuwoLookup && effectiveMetadata != null
                     && KuWoMediaIdentityPolicy.isCarLyricMetadataMutation(
@@ -517,7 +531,7 @@ final class KuWoSystemUiCompat {
                         host.lastSystemUiSongName(),
                         host.lastSystemUiArtistName());
                 proceedArgs = chain.getArgs().toArray(new Object[0]);
-                proceedArgs[0] = effectiveMetadata;
+                proceedArgs[metadataIndex] = effectiveMetadata;
             }
         } catch (Throwable t) {
             warn(
@@ -530,6 +544,22 @@ final class KuWoSystemUiCompat {
         if (!kuwoLookup) {
             return result;
         }
+        if (suspending && KuWoArtworkLookupTarget.isCoroutineSuspended(result)) {
+            // The Icon arrives on the resumed call; remember which track this lookup was for.
+            kuWoPendingArtworkLookups.park(
+                    chain.getArg(target.continuationIndex),
+                    new PendingKuWoArtworkLookup(effectiveMetadata));
+            return result;
+        }
+        return completeKuWoArtworkLookup(effectiveMetadata, result);
+    }
+
+    /**
+     * Applies the same-track snapshot to a finished KuWo lookup: a plausible icon is
+     * remembered, an empty or implausible one is replaced by the snapshot of the same track,
+     * and anything else (including a different track) keeps the native result.
+     */
+    private Object completeKuWoArtworkLookup(MediaMetadata effectiveMetadata, Object result) {
         try {
             String trackKey = kuWoArtworkSnapshotKey(effectiveMetadata);
             if (TextUtils.isEmpty(trackKey)) {
@@ -537,6 +567,9 @@ final class KuWoSystemUiCompat {
             }
             if (result instanceof Icon && isPlausibleKuWoCoverIcon((Icon) result)) {
                 rememberKuWoArtworkSnapshots(effectiveMetadata, (Icon) result);
+                return result;
+            }
+            if (result != null && !(result instanceof Icon)) {
                 return result;
             }
             Icon snapshot = peekKuWoArtworkSnapshot(trackKey);
@@ -555,6 +588,15 @@ final class KuWoSystemUiCompat {
                     "KuWo artwork snapshot handling failed: " + t);
         }
         return result;
+    }
+
+    /** Holds no continuation: the pending map's weak key must stay collectable. */
+    private static final class PendingKuWoArtworkLookup {
+        final MediaMetadata metadata;
+
+        PendingKuWoArtworkLookup(MediaMetadata metadata) {
+            this.metadata = metadata;
+        }
     }
 
     private static String kuWoArtworkSnapshotKey(MediaMetadata metadata) {
