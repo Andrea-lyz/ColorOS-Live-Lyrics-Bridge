@@ -89,10 +89,59 @@ public final class ArtworkModelAccess {
      */
     static Object newIdentityProbe(Class<?> type) throws ReflectiveOperationException {
         if (!Modifier.isFinal(type.getModifiers())) throw new IllegalArgumentException("model_not_final");
+        if (assignedAfterConstruction(type)) return filledIdentityProbe(type);
         Constructor<?> constructor = identityConstructor(type);
         Object[] arguments = identityArguments(constructor);
         constructor.setAccessible(true);
         return constructor.newInstance(arguments);
+    }
+
+    /**
+     * SystemUIPlugin 17.000.002 (ColorOS 17.0.2) lets R8 inline {@code MediaInfo}'s constructor
+     * into its creation site: the class keeps no constructor that takes properties, and every
+     * property is a plain field assigned right after allocation.
+     */
+    static boolean assignedAfterConstruction(Class<?> type) {
+        for (Constructor<?> constructor : type.getDeclaredConstructors()) {
+            if (constructor.getParameterCount() > 0) return false;
+        }
+        return true;
+    }
+
+    /** Same probe values as {@link #identityArguments}, written straight into the fields. */
+    private static Object filledIdentityProbe(Class<?> type) throws ReflectiveOperationException {
+        Field[] fields = type.getDeclaredFields();
+        if (fields.length > 64) throw new IllegalArgumentException("model_field_budget");
+        Object probe = allocateWithoutConstructor(type);
+        int index = 0;
+        for (Field field : fields) {
+            if (Modifier.isStatic(field.getModifiers())) continue;
+            Class<?> fieldType = field.getType();
+            Object value = null;
+            if (fieldType == String.class) {
+                value = "__artwork_probe_" + index + "__";
+            } else if (List.class.isAssignableFrom(fieldType) && fieldType.isAssignableFrom(ArrayList.class)) {
+                value = new ArrayList<>();
+            } else if (Map.class.isAssignableFrom(fieldType) && fieldType.isAssignableFrom(LinkedHashMap.class)) {
+                value = new LinkedHashMap<>();
+            }
+            index++;
+            if (value == null) continue;
+            field.setAccessible(true);
+            field.set(probe, value);
+        }
+        return probe;
+    }
+
+    /** Allocates the probe DTO without running any vendor code; it never reaches SystemUI. */
+    private static Object allocateWithoutConstructor(Class<?> type) throws ReflectiveOperationException {
+        Class<?> unsafeClass = Class.forName("sun.misc.Unsafe");
+        Field instance = unsafeClass.getDeclaredField("theUnsafe");
+        instance.setAccessible(true);
+        Object allocated = unsafeClass.getMethod("allocateInstance", Class.class)
+                .invoke(instance.get(null), type);
+        if (allocated == null || allocated.getClass() != type) throw new InstantiationException("model_probe_allocation");
+        return allocated;
     }
 
     private static Constructor<?> identityConstructor(Class<?> type) {
@@ -127,6 +176,9 @@ public final class ArtworkModelAccess {
     public static Map<String, Field> bindIdentityFields(Class<?> type, String marker)
             throws ReflectiveOperationException {
         Object probe = newIdentityProbe(type);
+        // Without a property constructor the properties cannot be final; a constructed DTO keeps
+        // requiring final fields.
+        boolean assigned = assignedAfterConstruction(type);
         String text = probe.toString();
         if (!text.startsWith(marker) || text.length() > 4096) throw new IllegalArgumentException("model_marker");
         Map<String, Field> fields = new LinkedHashMap<>();
@@ -147,7 +199,7 @@ public final class ArtworkModelAccess {
                 if (field.getType() != String.class || Modifier.isStatic(field.getModifiers())) continue;
                 field.setAccessible(true);
                 if (!sentinel.equals(field.get(probe))) continue;
-                if (selected != null || !Modifier.isFinal(field.getModifiers())) {
+                if (selected != null || (!assigned && !Modifier.isFinal(field.getModifiers()))) {
                     throw new IllegalArgumentException("model_field_ambiguous");
                 }
                 selected = field;
