@@ -13,7 +13,7 @@ Bring lyrics from more music apps to the native ColorOS / OPlus lock-screen lyri
 
 This is not a floating overlay. It passes a player's full lyric timeline to the system UI, keeping the ColorOS look, transitions, and always-on display while adding word-by-word highlighting, translations, and appearance controls.
 
-> Current release: **v5.2.0** ([release notes](.github/release-notes/5.2.0.md)).
+> Current release: **v5.2.1** ([release notes](.github/release-notes/5.2.1.md)).
 
 ## What it does
 
@@ -49,7 +49,7 @@ This module is intended for devices that meet all of these requirements:
 - A ColorOS / OPlus system image that already includes the native lock-screen lyric page.
 - An understanding that a major system or player update may require a compatibility update.
 
-The APK has a minimum Android API level of 26, but that does not mean every Android 8.0+ device is compatible. The deciding factor is the private OPlus SystemUI implementation on the device. 5.0 is device-accepted on ColorOS 17 (PJZ110); other known builds of SystemUI 16.99.12 / 17.99.02 and SystemUIPlugin 16.001.002 / 17.000.002 were checked for static compatibility, and other models are not verified. OnePlus, OPPO, and realme devices may behave differently even when their system interfaces look similar.
+The APK has a minimum Android API level of 26, but that does not mean every Android 8.0+ device is compatible. The deciding factor is the private OPlus SystemUI implementation on the device. 5.0 is device-accepted on ColorOS 17 (PJZ110); other known builds of SystemUI 16.99.12 / 17.99.02 and SystemUIPlugin 16.001.002 / 17.000.002 were checked for static compatibility, and other models are not verified. 5.2.1 adds ColorOS 17.0.2 (17.0.2.300, SystemUI 17.99.02.1020), device-checked on the same phone. OnePlus, OPPO, and realme devices may behave differently even when their system interfaces look similar.
 
 If the ROM has no native lock-screen lyric page, this module will not create a separate floating lyric window.
 
