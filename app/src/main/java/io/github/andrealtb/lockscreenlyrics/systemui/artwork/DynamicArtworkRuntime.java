@@ -591,6 +591,31 @@ public final class DynamicArtworkRuntime {
                             main.post(() -> registerHost(epoch, section, viewModel, container, model, target, attempt));
                         }));
             }
+            for (Constructor<?> capture : target.bindCaptures()) {
+                // The section's bind coroutine is created by the section's own bind call, after
+                // its factory assigned the view model and views. Several coroutines of one bind
+                // reach registerHost, which keeps one host per section.
+                installed.add(hooks.install(capture, "artwork-section-bind-" + target.surface(),
+                        (receiver, args, result) -> {
+                            Object owner = args.length == 0 ? null : args[0];
+                            if (!target.sectionClass().isInstance(owner)) return;
+                            ArtworkTrace attempt = new ArtworkTrace("host");
+                            attempt.state("ARTWORK_SECTION_SEEN", () -> "surface=" + target.surface()
+                                    + " pluginEpoch=" + epoch + " sectionType=" + owner.getClass().getName()
+                                    + " capture=bind");
+                            Object vm = target.sectionViewModel().get(owner);
+                            ViewGroup group = ArtworkSectionRoot.find(owner);
+                            if (vm == null || group == null) {
+                                attempt.state("ARTWORK_HOST_REJECTED", () -> "surface=" + target.surface()
+                                        + " reason=bind_owner_mismatch vm=" + (vm != null) + " root=" + (group != null));
+                                return;
+                            }
+                            WeakReference<Object> section = new WeakReference<>(owner);
+                            WeakReference<Object> viewModel = new WeakReference<>(vm);
+                            WeakReference<ViewGroup> container = new WeakReference<>(group);
+                            main.post(() -> registerHost(epoch, section, viewModel, container, model, target, attempt));
+                        }));
+            }
             installed.add(hooks.install(target.dispose(), "artwork-dispose-" + target.surface(),
                     (receiver, args, result) -> {
                         WeakReference<Object> section = new WeakReference<>(receiver);
@@ -600,7 +625,8 @@ public final class DynamicArtworkRuntime {
                     }));
             pluginHandles.addAll(installed);
             log("ARTWORK_SECTION_HOOKS_INSTALLED", "surface=" + target.surface() + " pluginEpoch=" + epoch
-                    + " constructorCount=" + target.constructors().size() + " dispose=true");
+                    + " constructorCount=" + target.constructors().size()
+                    + " bindCaptureCount=" + target.bindCaptures().size() + " dispose=true");
         } catch (Exception error) {
             for (Runnable handle : installed) safeUnhook(handle);
             log("ARTWORK_CAPABILITY_UNSUPPORTED", "surface=" + target.surface() + " reason=hook_failed errorType=" + ArtworkTrace.errorType(error));

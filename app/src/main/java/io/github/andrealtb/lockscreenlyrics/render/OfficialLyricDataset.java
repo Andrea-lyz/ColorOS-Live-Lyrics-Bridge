@@ -4,6 +4,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -14,6 +15,14 @@ import java.util.Objects;
 
 /** Immutable, complete native display input. Individual matching rows never establish identity. */
 public final class OfficialLyricDataset {
+    /** Reviewed 17.000.002 formatter location before ColorOS 17.0.2; a fallback only. */
+    private static final String LEGACY_NATIVE_TEXT_FORMATTER = "com.oplus.systemui.plugins.shared.utils.e";
+    private static final String NATIVE_LYRIC_LINE_LABEL = "LyricLine(timeMillis=";
+
+    private static volatile Method registeredNativeTextFormatter;
+    private static volatile Method legacyNativeTextFormatter;
+    private static volatile Class<?> verifiedNativeLyricLineClass;
+
     private final List<Row> rows;
     private final UnaryOperator<String> expectedTextNormalizer;
 
@@ -179,7 +188,7 @@ public final class OfficialLyricDataset {
             List<?> nativeRows = (List<?>) value;
             OfficialLyricDataset dataset = fromNativeRows(nativeRows);
             if (dataset == null || nativeRows.isEmpty()) return dataset;
-            return dataset.withExpectedTextNormalizer(nativeTextNormalizer(nativeRows.get(0).getClass()));
+            return dataset.withExpectedTextNormalizer(nativeTextNormalizer(nativeRows.get(0)));
         } catch (NoSuchMethodException ignored) {
             // ColorOS 16 owns an ArrayList directly instead of using AsyncListDiffer.
         } catch (Throwable ignored) {
@@ -212,22 +221,93 @@ public final class OfficialLyricDataset {
         }
     }
 
-    private static UnaryOperator<String> nativeTextNormalizer(Class<?> rowClass) {
+    /**
+     * Registers the vendor lyric-line text formatter found by the plugin DexKit scan for the
+     * current plugin generation. SystemUIPlugin 17.000.002 on ColorOS 17.0.2 moved it from
+     * {@code shared.utils.e} to an r8 class, so its name is not a contract: the method is kept
+     * only when it behaves like the reviewed formatter. One entry pins at most one old loader.
+     *
+     * @return whether the formatter was accepted
+     */
+    public static boolean registerNativeTextFormatter(Method formatter) {
+        if (!isNativeTextFormatter(formatter)) return false;
+        registeredNativeTextFormatter = formatter;
+        return true;
+    }
+
+    /**
+     * Static {@code String(String)} that keeps ordinary text, including long text, and shortens a
+     * long run of the replacement characters the reviewed formatter targets to a strict prefix.
+     */
+    static boolean isNativeTextFormatter(Method formatter) {
+        if (formatter == null
+                || !Modifier.isStatic(formatter.getModifiers())
+                || formatter.getReturnType() != String.class
+                || formatter.getParameterCount() != 1
+                || formatter.getParameterTypes()[0] != String.class) {
+            return false;
+        }
+        try {
+            formatter.setAccessible(true);
+            String plain = repeat('a', 120);
+            String garbled = repeat('ﾯ', 120);
+            Object garbledResult = formatter.invoke(null, garbled);
+            return "abc".equals(formatter.invoke(null, "abc"))
+                    && plain.equals(formatter.invoke(null, plain))
+                    && garbledResult instanceof String
+                    && !((String) garbledResult).isEmpty()
+                    && ((String) garbledResult).length() < garbled.length()
+                    && garbled.startsWith((String) garbledResult);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static UnaryOperator<String> nativeTextNormalizer(Object firstRow) {
         // Verified C17 LyricLine/parser family. Use its own formatter, including long-line
         // handling, rather than duplicating a model/version-dependent truncation algorithm.
-        if (!"com.oplus.systemui.plugins.shared.data.media.model.r".equals(rowClass.getName())) return null;
+        // The row class name moved in 17.0.2 (model.r -> r8.bp0); its toString label did not.
+        if (!isNativeLyricLine(firstRow)) return null;
+        Method normalize = nativeTextFormatterFor(firstRow.getClass().getClassLoader());
+        if (normalize == null) return null;
+        return text -> {
+            try { return (String) normalize.invoke(null, text); }
+            catch (Throwable ignored) { return text; }
+        };
+    }
+
+    private static boolean isNativeLyricLine(Object row) {
+        if (row == null) return false;
+        Class<?> rowClass = row.getClass();
+        if (rowClass == verifiedNativeLyricLineClass) return true;
+        if (!String.valueOf(row).startsWith(NATIVE_LYRIC_LINE_LABEL)) return false;
+        verifiedNativeLyricLineClass = rowClass;
+        return true;
+    }
+
+    private static Method nativeTextFormatterFor(ClassLoader loader) {
+        if (loader == null) return null;
+        Method registered = registeredNativeTextFormatter;
+        if (registered != null && registered.getDeclaringClass().getClassLoader() == loader) {
+            return registered;
+        }
+        Method cached = legacyNativeTextFormatter;
+        if (cached != null && cached.getDeclaringClass().getClassLoader() == loader) return cached;
         try {
-            Class<?> formatter = rowClass.getClassLoader().loadClass("com.oplus.systemui.plugins.shared.utils.e");
-            java.lang.reflect.Method normalize = formatter.getDeclaredMethod("a", String.class);
-            if (normalize.getReturnType() != String.class || !Modifier.isStatic(normalize.getModifiers())) return null;
-            normalize.setAccessible(true);
-            return text -> {
-                try { return (String) normalize.invoke(null, text); }
-                catch (Throwable ignored) { return text; }
-            };
+            Method legacy = loader.loadClass(LEGACY_NATIVE_TEXT_FORMATTER)
+                    .getDeclaredMethod("a", String.class);
+            if (!isNativeTextFormatter(legacy)) return null;
+            legacyNativeTextFormatter = legacy;
+            return legacy;
         } catch (Throwable ignored) {
             return null;
         }
+    }
+
+    private static String repeat(char value, int count) {
+        char[] chars = new char[count];
+        java.util.Arrays.fill(chars, value);
+        return new String(chars);
     }
 
     @Override public boolean equals(Object other) {

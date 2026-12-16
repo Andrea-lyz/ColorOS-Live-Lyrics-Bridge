@@ -44,7 +44,7 @@ public final class ArtworkCardEffectAccess {
         if (c17) {
             // C17: the spring is the only r8-typed field (o -> r8.c5 / r8.d5 on reviewed builds).
             // Use the actual field type, never the decompiler's renamed class name.
-            spring = c17Spring(imageType);
+            spring = c17Spring(imageType, c17SpringRunning);
             springType = spring.getType();
             running = c17SpringRunning != null && c17SpringRunning.getDeclaringClass().isAssignableFrom(springType)
                     ? c17SpringRunning
@@ -95,7 +95,21 @@ public final class ArtworkCardEffectAccess {
         return nativeShader;
     }
 
-    static Field c17Spring(Class<?> imageType) throws NoSuchFieldException {
+    /**
+     * @param running the DexKit spring running flag, or {@code null}. When present, the spring is
+     *     the one field whose type extends that flag's animation base: ColorOS 17.0.2 adds other
+     *     r8-typed fields to RotatableImageView, so "the only r8 field" no longer identifies it.
+     */
+    static Field c17Spring(Class<?> imageType, Field running) throws NoSuchFieldException {
+        if (running != null) {
+            Class<?> base = running.getDeclaringClass();
+            try {
+                return ArtworkC17Roles.single(java.util.List.of(imageType.getDeclaredFields()),
+                        field -> base.isAssignableFrom(field.getType()), "c17_card_spring");
+            } catch (NoSuchFieldException unresolved) {
+                // Fall back to the reviewed shapes below.
+            }
+        }
         try {
             return ArtworkC17Roles.single(java.util.List.of(imageType.getDeclaredFields()),
                     field -> field.getType().getName().startsWith("com.oplus.systemui.plugins.r8."), "c17_card_spring");

@@ -1636,8 +1636,13 @@ public final class LockscreenLyricsModule extends XposedModule {
                 pluginGeneration.rememberPluginHookHandle(pluginLoader, handle);
                 hooks++;
             }
-            Class<?> modelClass = pluginLoader.loadClass(
-                    "com.oplus.systemui.plugins.shared.template.section.model.media.h");
+            // The model class name drifts (section.model.media.h on 17.0.1, r8.ee0 on 17.0.2);
+            // take it from the recycler's immersive entry, which is matched by shape.
+            Class<?> modelClass = OfficialImmersiveLyricEntryPolicy.modelClass(
+                    pluginLoader.loadClass(LYRICS_RECYCLER_VIEW_CLASS));
+            if (modelClass == null) {
+                throw new ClassNotFoundException("immersive lyrics model");
+            }
             for (Constructor<?> constructor : modelClass.getDeclaredConstructors()) {
                 constructor.setAccessible(true);
                 XposedInterface.HookHandle handle = hook(constructor)

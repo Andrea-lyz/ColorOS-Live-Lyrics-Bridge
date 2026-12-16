@@ -36,6 +36,13 @@ public final class OfficialImmersiveLyricEntryPolicyTest {
     }
 
     @Test
+    public void modelClassComesFromTheEntryWhateverItsName() {
+        assertEquals(FakeImmersiveModel.class, OfficialImmersiveLyricEntryPolicy.modelClass(FakeRecycler.class));
+        assertEquals(null, OfficialImmersiveLyricEntryPolicy.modelClass(Object.class));
+        assertEquals(null, OfficialImmersiveLyricEntryPolicy.modelClass(null));
+    }
+
+    @Test
     public void indexAtFollowsTheVendorLookup() {
         assertEquals(0, OfficialImmersiveLyricEntryPolicy.indexAt(new long[]{500L, 900L}, 100L));
         assertEquals(0, OfficialImmersiveLyricEntryPolicy.indexAt(STARTS, 0L));

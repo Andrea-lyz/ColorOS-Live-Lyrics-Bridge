@@ -31,6 +31,29 @@ final class OfficialImmersiveLyricEntryPolicy {
     }
 
     /**
+     * Model type taken by the recycler's immersive entry, or {@code null} when the build has no
+     * such entry or several entries disagree. The class name drifts between builds
+     * ({@code section.model.media.h} on 17.0.1, {@code r8.ee0} on 17.0.2), the entry shape does not.
+     */
+    static Class<?> modelClass(Class<?> lyricsRecyclerClass) {
+        if (lyricsRecyclerClass == null) {
+            return null;
+        }
+        Class<?> model = null;
+        for (Method method : lyricsRecyclerClass.getDeclaredMethods()) {
+            if (!matches(method, lyricsRecyclerClass)) {
+                continue;
+            }
+            Class<?> candidate = method.getParameterTypes()[0];
+            if (model != null && model != candidate) {
+                return null;
+            }
+            model = candidate;
+        }
+        return model;
+    }
+
+    /**
      * The vendor's row lookup: the last row whose start time is at or before {@code position},
      * row 0 before the first start, the last row after the end, -1 for an empty list.
      */

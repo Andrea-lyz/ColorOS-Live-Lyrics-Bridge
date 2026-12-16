@@ -622,6 +622,17 @@ final class KuWoSystemUiCompat {
                         OplusPluginDexKitAdapter.resolveAll(pluginLoader, LYRICS_RECYCLER_VIEW_CLASS);
                 // Captured before the media-model check so a model miss cannot drop it.
                 resolvedLyricPositionController = resolution.lyricPositionController;
+                // Shares this one plugin scan; the dataset comparison needs it for every player.
+                boolean formatterAccepted =
+                        io.github.andrealtb.lockscreenlyrics.render.OfficialLyricDataset
+                                .registerNativeTextFormatter(resolution.nativeTextFormatter);
+                infoAlways(BridgeDebugArea.BOOTSTRAP, BridgeEvents.DETAIL,
+                        "Native lyric text formatter: "
+                                + (formatterAccepted
+                                        ? "dexkit"
+                                        : resolution.nativeTextFormatter == null
+                                                ? "unresolved (legacy-name fallback)"
+                                                : "rejected (legacy-name fallback)"));
                 if (resolution.lyricPositionController == null) {
                     // The legacy timed controller is optional. ColorOS 17 aligns through the
                     // immersive entry instead, so this is not a whole-clock failure.
