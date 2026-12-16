@@ -2535,6 +2535,11 @@ public final class LockscreenLyricsModule extends XposedModule {
         if (notificationCover != null && isPlausibleKuWoCoverIcon(notificationCover)) {
             kuWoCompat.rememberKuWoArtworkSnapshots(metadata, notificationCover);
         }
+        if (metadata == null) {
+            // KuWo notifications without a MediaSession metadata extra carry no identity to
+            // compare or stabilize; leave them to the vendor loader untouched.
+            return chain.proceed();
+        }
         String title = firstNonEmpty(
                 getText(metadata, MediaMetadata.METADATA_KEY_TITLE),
                 getText(metadata, MediaMetadata.METADATA_KEY_DISPLAY_TITLE));
@@ -2546,9 +2551,6 @@ public final class LockscreenLyricsModule extends XposedModule {
                 lastSystemUiArtistName,
                 title,
                 artist)) {
-            return chain.proceed();
-        }
-        if (metadata == null) {
             return chain.proceed();
         }
         // Never rewrite the Notification object that the notification pipeline still owns.
@@ -9728,6 +9730,9 @@ public final class LockscreenLyricsModule extends XposedModule {
     }
 
     static String getText(MediaMetadata metadata, String key) {
+        if (metadata == null) {
+            return "";
+        }
         CharSequence value = metadata.getText(key);
         if (value == null) {
             return "";
