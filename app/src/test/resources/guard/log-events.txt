@@ -46,7 +46,7 @@ BridgeEvents.FAILURE x1
 BridgeEvents.FEATURE_DEGRADED x1
 BridgeEvents.FEATURE_RECOVERED x2
 BridgeEvents.HOOK_FAILED x3
-BridgeEvents.HOOK_INSTALLED x21
+BridgeEvents.HOOK_INSTALLED x22
 BridgeEvents.LYRIC_CUSTOM_FRAME x1
 BridgeEvents.LYRIC_HANDOFF x5
 BridgeEvents.LYRIC_MODEL_RETAINED x1

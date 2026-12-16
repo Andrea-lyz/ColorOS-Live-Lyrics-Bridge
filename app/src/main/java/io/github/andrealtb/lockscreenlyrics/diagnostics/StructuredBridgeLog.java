@@ -164,7 +164,7 @@ public final class StructuredBridgeLog {
         if (!alwaysOn && androidLevel < Log.WARN && !isAreaEnabled(safeArea)) {
             return;
         }
-        String throttleKey = safeArea.key + "|" + safeEvent + "|" + processName;
+        String throttleKey = throttleKey(safeArea, safeEvent, message);
         long now = System.currentTimeMillis();
         if (throttle && androidLevel < Log.WARN && !THROTTLER.shouldLog(throttleKey, now)) {
             return;
@@ -202,5 +202,19 @@ public final class StructuredBridgeLog {
                 // Logging must never crash SystemUI.
             }
         }
+    }
+
+    /**
+     * Throttle bucket for one line. Most events share one bucket per area, event and process.
+     * A hook-install line is a once-per-hook startup record, and hooks install back to back, so
+     * each distinct hook message gets its own bucket: every hook keeps its line, while the same
+     * line repeated inside the window still folds into {@code suppressed=N}.
+     */
+    private static String throttleKey(BridgeDebugArea area, String event, String message) {
+        String key = area.key + "|" + event + "|" + processName;
+        if (area == BridgeDebugArea.BOOTSTRAP && BridgeEvents.HOOK_INSTALLED.equals(event)) {
+            return key + "|" + (message == null ? "" : message);
+        }
+        return key;
     }
 }

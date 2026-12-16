@@ -147,6 +147,58 @@ public final class StructuredBridgeLogTest {
     }
 
     @Test
+    public void everyHookInstalledLineOfOneStartupSurvivesTheThrottle() {
+        RecordingSink sink = new RecordingSink();
+        StructuredBridgeLog.configure(BridgeDebugConfig.disabled(), "system_server", sink, null);
+        StructuredBridgeLog.infoAlways(BridgeDebugArea.BOOTSTRAP, BridgeEvents.HOOK_INSTALLED,
+                "Hooked OPlus media history integration");
+        StructuredBridgeLog.infoAlways(BridgeDebugArea.BOOTSTRAP, BridgeEvents.HOOK_INSTALLED,
+                "Hooked OPlus media blacklist bypass");
+        StructuredBridgeLog.emitLegacyInfo("Hooked OPlus AOD media support whitelist, methods=2");
+
+        assertEquals(3, sink.messages.size());
+        assertTrue(sink.messages.get(0).contains("Hooked OPlus media history integration"));
+        assertTrue(sink.messages.get(1).contains("Hooked OPlus media blacklist bypass"));
+        assertTrue(sink.messages.get(2).contains("Hooked OPlus AOD media support whitelist"));
+        for (String line : sink.messages) {
+            assertTrue(line, line.contains("area=bootstrap event=HOOK_INSTALLED"));
+            assertFalse(line, line.contains("suppressed="));
+        }
+    }
+
+    @Test
+    public void identicalHookInstalledLineInsideTheWindowIsStillThrottled() {
+        RecordingSink sink = new RecordingSink();
+        StructuredBridgeLog.configure(
+                BridgeDebugConfig.disabled(), "com.android.systemui", sink, null);
+        for (int i = 0; i < 3; i++) {
+            StructuredBridgeLog.infoAlways(BridgeDebugArea.BOOTSTRAP, BridgeEvents.HOOK_INSTALLED,
+                    "Hooked OPlus KuWo plugin media model, constructors=1");
+        }
+        assertEquals(1, sink.messages.size());
+    }
+
+    @Test
+    public void otherEventsKeepOneSharedThrottleBucket() {
+        RecordingSink sink = new RecordingSink();
+        StructuredBridgeLog.configure(
+                BridgeDebugConfig.enabledAll(1), "com.android.systemui", sink, null);
+        StructuredBridgeLog.infoAlways(BridgeDebugArea.BOOTSTRAP, BridgeEvents.HOOK_FAILED,
+                "No OPlus plugin ClassLoader constructor or factory");
+        StructuredBridgeLog.infoAlways(BridgeDebugArea.BOOTSTRAP, BridgeEvents.HOOK_FAILED,
+                "SystemUI artwork lookup is unavailable");
+        StructuredBridgeLog.info(BridgeDebugArea.MEDIA, BridgeEvents.SESSION_REDUCED,
+                "first session update");
+        StructuredBridgeLog.info(BridgeDebugArea.MEDIA, BridgeEvents.SESSION_REDUCED,
+                "second session update");
+
+        assertEquals(2, sink.messages.size());
+        assertTrue(sink.messages.get(0).contains("No OPlus plugin ClassLoader constructor"));
+        assertTrue(sink.messages.get(1).contains("event=SESSION_REDUCED"));
+        assertTrue(sink.messages.get(1).contains("first session update"));
+    }
+
+    @Test
     public void uriAndTrackDiagnosticsNeverExposeIdentityOrQuery() {
         String uri = "https://media.example/private/art.jpg?token=secret1234567890123456";
         String summary = SensitiveFieldRedactor.uriSummary(uri);
