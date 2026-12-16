@@ -1,6 +1,10 @@
 package io.github.andrealtb.lockscreenlyrics.systemui.artwork;
 
 import org.junit.Test;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+
 import static org.junit.Assert.*;
 
 public class ArtworkModelAccessTest {
@@ -25,6 +29,24 @@ public class ArtworkModelAccessTest {
     @Test public void rejectsDuplicatedOrMissingSemanticLabels() {
         assertThrows(IllegalArgumentException.class, () -> ArtworkModelAccess.bindIdentityFields(BadLabel.class, "MediaModel(uniqueId="));
         assertThrows(IllegalArgumentException.class, () -> ArtworkModelAccess.bindIdentityFields(DuplicateField.class, "MediaModel(uniqueId="));
+    }
+
+    /** ColorOS 17.0.2 MediaInfo: R8 inlined the constructor and every property is assignable. */
+    @Test public void constructorInlinedInfoBindsItsAssignableFields() throws Exception {
+        var access = new ArtworkModelAccess(AssignedCard.class, AssignedSplit.class, AssignedInfo.class);
+        var info = new AssignedInfo();
+        info.k = "player";
+        info.voice = "unused";
+        info.c = "Song";
+        info.a = "Artist";
+        info.m = "pkg";
+        assertEquals(new ArtworkCardIdentity("player", "pkg", "Song", "Artist"),
+                access.readCard(new AssignedCard(new AssignedSplit(info))));
+    }
+
+    @Test public void constructedModelsStillRequireFinalProperties() {
+        assertThrows(IllegalArgumentException.class,
+                () -> ArtworkModelAccess.bindIdentityFields(MutableConstructed.class, "MediaInfo(uniqueId="));
     }
 
     @Test public void twoSameTypedModelFieldsNeverChooseFirst() {
@@ -61,6 +83,36 @@ public class ArtworkModelAccessTest {
     public static final class SplitCard { final Split v; SplitCard(Split v) { this.v = v; } }
     public static final class Immersive { final SplitCard v; Immersive(SplitCard v) { this.v = v; } }
     public static final class AmbiguousCard { final Flat a = null; final Flat b = null; }
+    public static final class AssignedInfo {
+        String a;
+        String voice;
+        List<String> buttons;
+        LinkedHashMap<String, String> icons;
+        String c;
+        Object art;
+        boolean lyric;
+        String k;
+        String m;
+        @Override public String toString() {
+            return "MediaInfo(uniqueId=" + k + ", voiceLabel=" + voice + ", albumArt=" + art
+                    + ", topRightIconImmersive=" + icons + ", songName=" + c + ", artist=" + a
+                    + ", pkg=" + m + ", btnList=" + buttons + ", isLyricSupported=" + lyric + ")";
+        }
+    }
+    public static final class AssignedSplit { final AssignedInfo i; AssignedSplit(AssignedInfo i) { this.i = i; } }
+    public static final class AssignedCard { final AssignedSplit v; AssignedCard(AssignedSplit v) { this.v = v; } }
+    public static final class MutableConstructed {
+        String a;
+        String b;
+        String c;
+        String d;
+        public MutableConstructed(String id, String voice, String title, String artist, String pkg) {
+            a = id; b = title; c = artist; d = pkg;
+        }
+        @Override public String toString() {
+            return "MediaInfo(uniqueId=" + a + ", songName=" + b + ", artist=" + c + ", pkg=" + d + ")";
+        }
+    }
     public static final class BadLabel {
         public BadLabel(String a, String b, String c, String d) {}
         @Override public String toString() { return "MediaModel(uniqueId=unknown, artist=unknown)"; }

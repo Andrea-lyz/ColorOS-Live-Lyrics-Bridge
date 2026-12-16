@@ -112,8 +112,70 @@ public final class OfficialLyricDatasetTest {
         assertFalse(source("{\"t\":0,\"c\":[{\"tx\":\"abcd\"}]}").matchesNative(actual));
     }
 
+    @Test public void renamedFormatterIsTrustedOnlyWhenItBehavesLikeTheReviewedOne() throws Exception {
+        assertTrue(OfficialLyricDataset.isNativeTextFormatter(
+                Formatters.class.getDeclaredMethod("reviewed", String.class)));
+        assertFalse(OfficialLyricDataset.isNativeTextFormatter(
+                Formatters.class.getDeclaredMethod("identity", String.class)));
+        assertFalse(OfficialLyricDataset.isNativeTextFormatter(
+                Formatters.class.getDeclaredMethod("upperCase", String.class)));
+        assertFalse(OfficialLyricDataset.isNativeTextFormatter(
+                Formatters.class.getDeclaredMethod("instance", String.class)));
+        assertFalse(OfficialLyricDataset.isNativeTextFormatter(null));
+    }
+
+    @Test public void registeredFormatterAppliesToVendorLyricLinesWhateverTheirClassName() throws Exception {
+        assertTrue(OfficialLyricDataset.registerNativeTextFormatter(
+                Formatters.class.getDeclaredMethod("reviewed", String.class)));
+        String garbled = "ﾯ".repeat(120);
+        LyricLineAdapter adapter = new LyricLineAdapter();
+        adapter.current = Collections.singletonList(new LyricLineRow(0L, garbled.substring(0, 50)));
+        assertTrue(source("[00:00.00]" + garbled).matchesNative(OfficialLyricDataset.fromAdapter(adapter)));
+
+        // Rows that are not the vendor LyricLine never borrow its formatter.
+        AsyncAdapter plain = new AsyncAdapter();
+        plain.current = Collections.singletonList(new NativeRow(garbled.substring(0, 50), 0L));
+        assertFalse(source("[00:00.00]" + garbled).matchesNative(OfficialLyricDataset.fromAdapter(plain)));
+    }
+
     static OfficialLyricDataset source(String value) {
         return OfficialLyricDataset.fromDisplaySource(value);
+    }
+
+    /** Mirrors the reviewed SystemUIPlugin 17.000.002 formatter (shared.utils.e / r8.dp0). */
+    public static final class Formatters {
+        private static final java.util.Set<Integer> GARBLED =
+                new java.util.HashSet<>(Arrays.asList(65455, 65470, 65471, 65519));
+
+        public static String reviewed(String text) {
+            if (text != null && text.length() >= 100) {
+                String head = text.substring(0, 50);
+                int count = 0;
+                for (int i = 0; i < head.length(); i++) {
+                    if (GARBLED.contains((int) head.charAt(i))) count++;
+                }
+                if (count / (float) head.length() >= 0.6f) return head;
+            }
+            return text;
+        }
+
+        public static String identity(String text) { return text; }
+
+        public static String upperCase(String text) { return text == null ? null : text.toUpperCase(); }
+
+        public String instance(String text) { return reviewed(text); }
+    }
+
+    private static final class LyricLineRow {
+        private final long a;
+        private final String b;
+        LyricLineRow(long time, String content) { a = time; b = content; }
+        @Override public String toString() { return "LyricLine(timeMillis=" + a + ", content=" + b + ")"; }
+    }
+
+    public static final class LyricLineAdapter {
+        java.util.List<LyricLineRow> current;
+        public java.util.List<LyricLineRow> getCurrentList() { return current; }
     }
 
     static OfficialLyricDataset dataset(String title, String verse) {

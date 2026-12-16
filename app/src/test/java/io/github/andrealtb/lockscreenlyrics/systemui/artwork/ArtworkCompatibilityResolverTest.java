@@ -60,6 +60,38 @@ public class ArtworkCompatibilityResolverTest {
         }
     }
 
+    /** ColorOS 17.0.2 MediaInfo has no constructor: R8 inlined it into the creation site. */
+    private static final class AssignedFakeInfo {
+        FakeMultiIcon iconBeforeArtist;
+        String uniqueId;
+        FakeMultiIcon topRightIcon;
+        String voiceLabel;
+        String rotate;
+        FakeMultiIcon albumArt;
+
+        @Override
+        public String toString() {
+            return "MediaInfo(uniqueId=" + uniqueId
+                    + ", voiceLabel=" + voiceLabel
+                    + ", albumArt=" + albumArt
+                    + ", rotate=" + rotate
+                    + ", topRightIcon=" + topRightIcon
+                    + ", iconBeforeArtist=" + iconBeforeArtist + ')';
+        }
+    }
+
+    @Test
+    public void probeAlsoWorksWhenTheInfoConstructorWasInlined() throws Exception {
+        Field albumArt = AssignedFakeInfo.class.getDeclaredField("albumArt");
+        Field selected = ArtworkCompatibilityResolver.probeAlbumArtField(
+                AssignedFakeInfo.class,
+                List.of(AssignedFakeInfo.class.getDeclaredField("iconBeforeArtist"),
+                        AssignedFakeInfo.class.getDeclaredField("topRightIcon"), albumArt),
+                FakeMultiIcon.class);
+
+        assertSame(albumArt, selected);
+    }
+
     @Test
     public void probeSelectsAlbumArtByItsToStringAssociation() throws Exception {
         Field albumArt = FakeInfo.class.getDeclaredField("albumArt");

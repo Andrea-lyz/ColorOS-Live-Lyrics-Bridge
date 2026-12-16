@@ -77,6 +77,11 @@ public final class SystemUiDexKitAdapter {
                     "OPlus media action strategy",
                     "com.oplus.systemui.media",
                     new String[]{"createActionsFromState. oplusActionConfigList = "});
+            // SystemUI 17.99.02.1020 (ColorOS 17.0.2) builds its log messages in lazy lambdas
+            // (OplusMediaDataManagerExImpl$loadLyricInBg$1$1), so the two "loadLyricInBg reason"
+            // lines left the loader class. The parse-failure line and the lyricInfo JSON keys
+            // stayed in loadLyricInBg; that set is unique in com.oplus.systemui.media on both
+            // 17.99.02 builds that were checked offline.
             Class<?> lyricLoaderClass = findSingleClass(
                     bridge,
                     classLoader,
@@ -85,7 +90,11 @@ public final class SystemUiDexKitAdapter {
                     new String[]{
                             "loadLyricInBg reason: lyric is avilable, lyric= ",
                             "loadLyricInBg reason: song changed, lyric= ",
-                            "Failed to parse lyric data: "});
+                            "Failed to parse lyric data: "},
+                    new String[]{
+                            "Failed to parse lyric data: ",
+                            "lyricInfo",
+                            "songId"});
             Class<?> seedlingBundleClass = findSingleClass(
                     bridge,
                     classLoader,

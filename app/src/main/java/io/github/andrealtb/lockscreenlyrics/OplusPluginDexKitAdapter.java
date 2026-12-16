@@ -65,8 +65,45 @@ final class OplusPluginDexKitAdapter {
             } catch (Throwable t) {
                 targetsFailure = t;
             }
-            return new Resolution(targets, targetsFailure, controller, controllerFailure);
+            Method nativeTextFormatter = null;
+            try {
+                nativeTextFormatter = findNativeTextFormatter(bridge, classLoader);
+            } catch (Throwable ignored) {
+                // Optional: the dataset comparison keeps its legacy-name fallback.
+            }
+            return new Resolution(
+                    targets, targetsFailure, controller, controllerFailure, nativeTextFormatter);
         }
+    }
+
+    /**
+     * The C17 lyric-line text formatter: the plugin's only static {@code String(String)} that
+     * calls {@code StringsKt.take(String, int)} (unique on SystemUIPlugin 17.000.002 for
+     * ColorOS 17.0.1 and 17.0.2). Its behavior is checked again before it is used.
+     */
+    private static Method findNativeTextFormatter(DexKitBridge bridge, ClassLoader classLoader)
+            throws ReflectiveOperationException {
+        MethodDataList methods = bridge.findMethod(FindMethod.create()
+                .matcher(MethodMatcher.create()
+                        .paramTypes(String.class)
+                        .returnType(String.class)
+                        .addInvoke(
+                                "Lkotlin/text/StringsKt;->take(Ljava/lang/String;I)Ljava/lang/String;")));
+        Method match = null;
+        for (int i = 0; i < methods.size(); i++) {
+            if (methods.get(i).isConstructor()) {
+                continue;
+            }
+            Method method = methods.get(i).getMethodInstance(classLoader);
+            if (!Modifier.isStatic(method.getModifiers())) {
+                continue;
+            }
+            if (match != null) {
+                return null;
+            }
+            match = method;
+        }
+        return match;
     }
 
     private static Targets resolveTargets(DexKitBridge bridge, ClassLoader classLoader)
@@ -345,16 +382,20 @@ final class OplusPluginDexKitAdapter {
         /** Null when the plugin build has no unique controller entry; the module then only guards. */
         final Method lyricPositionController;
         final Throwable lyricPositionControllerFailure;
+        /** Null when no unique formatter was found; never a reason to skip other targets. */
+        final Method nativeTextFormatter;
 
         Resolution(
                 Targets targets,
                 Throwable targetsFailure,
                 Method lyricPositionController,
-                Throwable lyricPositionControllerFailure) {
+                Throwable lyricPositionControllerFailure,
+                Method nativeTextFormatter) {
             this.targets = targets;
             this.targetsFailure = targetsFailure;
             this.lyricPositionController = lyricPositionController;
             this.lyricPositionControllerFailure = lyricPositionControllerFailure;
+            this.nativeTextFormatter = nativeTextFormatter;
         }
 
         Targets requireTargets() {

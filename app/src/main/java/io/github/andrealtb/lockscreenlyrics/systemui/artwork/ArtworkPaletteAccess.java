@@ -18,7 +18,7 @@ final class ArtworkPaletteAccess {
         artwork.setAccessible(true);
         icon = objectField(artwork.getType(), "a");
         processed = objectField(icon.getType(), "e");
-        colors = objectField(processed.getType(), "b");
+        colors = colorsField(processed.getType());
         chain = new Field[]{artwork, icon, processed, colors};
         Class<?> palette = colors.getType();
         primary80 = palette.getDeclaredField("a");
@@ -52,6 +52,26 @@ final class ArtworkPaletteAccess {
                 && albumArt.getDeclaringClass() == info
                 && !albumArt.getType().isPrimitive()
                 && !Modifier.isStatic(albumArt.getModifiers());
+    }
+
+    /**
+     * ColorOS 17.0.2 (SystemUIPlugin 17.000.002) made the processed result's color slot a plain
+     * {@code var}. Accept a non-final slot only when it is the one field of its type, so it
+     * cannot be confused with a sibling; the ArtColors contract probe below still applies.
+     */
+    private static Field colorsField(Class<?> processed) throws NoSuchFieldException {
+        try {
+            return objectField(processed, "b");
+        } catch (NoSuchFieldException notFinal) {
+            Field field = processed.getDeclaredField("b");
+            if (field.getType().isPrimitive() || Modifier.isStatic(field.getModifiers())) throw notFinal;
+            for (Field other : processed.getDeclaredFields()) {
+                if (other != field && !other.equals(field) && !Modifier.isStatic(other.getModifiers())
+                        && other.getType() == field.getType()) throw notFinal;
+            }
+            field.setAccessible(true);
+            return field;
+        }
     }
 
     private static Field objectField(Class<?> owner, String name) throws NoSuchFieldException {

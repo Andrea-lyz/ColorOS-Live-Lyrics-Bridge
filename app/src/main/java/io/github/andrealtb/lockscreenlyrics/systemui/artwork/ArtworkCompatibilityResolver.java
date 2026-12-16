@@ -9,12 +9,17 @@ import org.luckypray.dexkit.DexKitBridge;
 import org.luckypray.dexkit.query.FindClass;
 import org.luckypray.dexkit.query.FindField;
 import org.luckypray.dexkit.query.FindMethod;
+import org.luckypray.dexkit.query.enums.StringMatchType;
 import org.luckypray.dexkit.query.matchers.ClassMatcher;
 import org.luckypray.dexkit.query.matchers.FieldMatcher;
 import org.luckypray.dexkit.query.matchers.MethodMatcher;
+import org.luckypray.dexkit.result.ClassData;
 import org.luckypray.dexkit.result.ClassDataList;
 import org.luckypray.dexkit.result.FieldData;
+import org.luckypray.dexkit.result.FieldUsingType;
+import org.luckypray.dexkit.result.MethodData;
 import org.luckypray.dexkit.result.MethodDataList;
+import org.luckypray.dexkit.result.UsingFieldData;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
@@ -27,10 +32,22 @@ import java.util.List;
 public final class ArtworkCompatibilityResolver {
     private static final String ALBUM_LOG = "[updateAlbumArtView] animation is running, pending new drawable";
     private static final String R8_PACKAGE = "com.oplus.systemui.plugins.r8.";
+    private static final String SECTION_PACKAGE = "com.oplus.systemui.plugins.shared.template.section.media.";
+    /** Kotlin keeps these coroutine class names; their first constructor argument is the owner. */
+    private static final String IMMERSIVE_BIND_COROUTINE = SECTION_PACKAGE + "MediaPlayerImmersiveSection$bind$";
+    private static final String IMMERSIVE_VM_COROUTINE = SECTION_PACKAGE + "MPImmersiveSectionViewModel$";
+    private static final String SPRING_CANCEL_GUARD = "Animations may only be canceled on the main thread";
+    private static final String SPRING_START_GUARD = "Animations may only be started on the main thread";
 
+    /**
+     * @param constructors section constructors taking {@code (Context, ..., VM, ViewGroup)}
+     * @param bindCaptures used when the section has no such constructor: constructors of the
+     *     section's own bind coroutine, whose first argument is the fully assigned section
+     *     (SystemUIPlugin 17.000.002 on ColorOS 17.0.2 builds the immersive section in a factory)
+     */
     public record SurfaceTargets(Class<?> sectionClass, Field sectionViewModel,
-            List<Constructor<?>> constructors, Method dispose, String imageResource,
-            ArtworkPlaybackPolicy.Surface surface) {}
+            List<Constructor<?>> constructors, List<Constructor<?>> bindCaptures, Method dispose,
+            String imageResource, ArtworkPlaybackPolicy.Surface surface) {}
 
     /**
      * @param c17Status why the C17 profile or its DexKit roles are missing; empty when resolved by DexKit
@@ -85,7 +102,13 @@ public final class ArtworkCompatibilityResolver {
                             "albumSectionAnimationRunner called, curMode=");
                     immersive = bindSurface(owner, "img_large_album_art", ArtworkPlaybackPolicy.Surface.IMMERSIVE);
                 } catch (ReflectiveOperationException | RuntimeException ignored) {
-                    // Independent capability: an immersive miss never enables a guessed host or drops the card.
+                    // ColorOS 17.0.2 moved that log line into a lambda and dropped the section's
+                    // constructor. Fall back to the section's named bind coroutine.
+                    try {
+                        immersive = boundImmersiveSurface(dex, loader);
+                    } catch (ReflectiveOperationException | RuntimeException alsoIgnored) {
+                        // Independent capability: an immersive miss never enables a guessed host or drops the card.
+                    }
                 }
             }
             ArtworkC17Access c17 = null;
@@ -134,7 +157,8 @@ public final class ArtworkCompatibilityResolver {
                 ArtworkC17Roles.pendingModel(switchWrites, pendingWrites),
                 ArtworkC17Roles.ofType(switchWrites, boolean.class, "c17_switching"),
                 ArtworkC17Roles.ofType(pendingWrites, boolean.class, "c17_waiting_layout"),
-                ArtworkC17Roles.ofType(accessed(dex, loader, control, "[onEnterImmersive] activeRenderer: ", true),
+                ArtworkC17Roles.ofType(accessedOrViaLogLambda(dex, loader, control,
+                                "[onEnterImmersive] activeRenderer: ", true),
                         boolean.class, "c17_immersive"),
                 ArtworkC17Roles.ofType(accessed(dex, loader, control, "[onLyricModeChanged] lyricVis: ", true),
                         boolean.class, "c17_lyric_mode"),
@@ -151,13 +175,23 @@ public final class ArtworkCompatibilityResolver {
     private static Field cardSpringRunning(DexKitBridge dex, ClassLoader loader) throws ReflectiveOperationException {
         Class<?> image = loader.loadClass(
                 "com.oplus.systemui.plugins.shared.template.component.media.view.RotatableImageView");
-        Field spring = ArtworkC17Roles.single(List.of(image.getDeclaredFields()),
-                field -> field.getType().getName().startsWith(R8_PACKAGE), "card_spring");
-        Class<?> base = spring.getType().getSuperclass();
+        Class<?> base;
+        try {
+            Field spring = ArtworkC17Roles.single(List.of(image.getDeclaredFields()),
+                    field -> field.getType().getName().startsWith(R8_PACKAGE), "card_spring");
+            base = spring.getType().getSuperclass();
+        } catch (NoSuchFieldException ambiguous) {
+            // ColorOS 17.0.2 gives RotatableImageView more r8-typed fields. The spring base is
+            // the plugin's AndroidX DynamicAnimation copy, named by its main-thread guard.
+            base = singleClass(dex, loader, SPRING_CANCEL_GUARD);
+            Class<?> springBase = base;
+            ArtworkC17Roles.single(List.of(image.getDeclaredFields()),
+                    field -> springBase.isAssignableFrom(field.getType()), "card_spring");
+        }
         if (base == null) throw new NoSuchFieldException("card_spring_base");
         return ArtworkC17Roles.common(
-                accessed(dex, loader, base, "Animations may only be canceled on the main thread", false),
-                accessed(dex, loader, base, "Animations may only be started on the main thread", true),
+                accessed(dex, loader, base, SPRING_CANCEL_GUARD, false),
+                accessed(dex, loader, base, SPRING_START_GUARD, true),
                 boolean.class, "card_spring_running");
     }
 
@@ -177,6 +211,110 @@ public final class ArtworkCompatibilityResolver {
             if (field.getDeclaringClass() == owner && !Modifier.isStatic(field.getModifiers())) fields.add(field);
         }
         return fields;
+    }
+
+    /**
+     * {@link #accessed}, falling back to the lazy log lambdas of ColorOS 17.0.2: there the log
+     * line lives in a small lambda class, and the owner method that constructs that lambda is
+     * the one that reads or writes the role. Only owner methods that construct a lambda using
+     * {@code anchor} count, so a direct hit on older builds keeps its exact previous result.
+     */
+    private static List<Field> accessedOrViaLogLambda(DexKitBridge dex, ClassLoader loader, Class<?> owner,
+            String anchor, boolean write) throws ReflectiveOperationException {
+        List<Field> direct = accessed(dex, loader, owner, anchor, write);
+        if (!direct.isEmpty()) return direct;
+        List<Field> fields = new ArrayList<>();
+        ClassDataList lambdas = dex.findClass(FindClass.create().matcher(ClassMatcher.create().usingEqStrings(anchor)));
+        if (lambdas.size() > 4) throw new IllegalArgumentException("log_lambda_ambiguous");
+        for (ClassData lambda : lambdas) {
+            for (MethodData constructor : lambda.getMethods()) {
+                if (!constructor.isConstructor()) continue;
+                for (MethodData caller : constructor.getCallers()) {
+                    if (!owner.getName().equals(caller.getClassName())) continue;
+                    for (UsingFieldData use : caller.getUsingFields()) {
+                        boolean isWrite = use.getUsingType() == FieldUsingType.Write;
+                        if (isWrite != write || !owner.getName().equals(use.getField().getClassName())) continue;
+                        Field field = use.getField().getFieldInstance(loader);
+                        if (field.getDeclaringClass() == owner && !Modifier.isStatic(field.getModifiers())
+                                && !fields.contains(field)) {
+                            fields.add(field);
+                        }
+                    }
+                }
+            }
+        }
+        return fields;
+    }
+
+    /**
+     * Immersive section reached through its bind coroutine
+     * {@code MediaPlayerImmersiveSection$bind$N(section, Continuation)}, whose class name Kotlin
+     * keeps. The view model is the one MPImmersiveSectionViewModel coroutine owner type the
+     * section holds exactly one field of.
+     */
+    private static SurfaceTargets boundImmersiveSurface(DexKitBridge dex, ClassLoader loader)
+            throws ReflectiveOperationException {
+        Class<?> section = null;
+        List<Constructor<?>> captures = new ArrayList<>();
+        for (ClassData data : dex.findClass(FindClass.create().matcher(
+                ClassMatcher.create().className(IMMERSIVE_BIND_COROUTINE, StringMatchType.StartsWith)))) {
+            Class<?> coroutine = data.getInstance(loader);
+            boolean outer = coroutine.getName().indexOf('$', IMMERSIVE_BIND_COROUTINE.length()) < 0;
+            for (Constructor<?> constructor : coroutine.getDeclaredConstructors()) {
+                Class<?> owner = coroutineOwner(constructor);
+                if (owner == null) continue;
+                if (section != null && section != owner) throw new IllegalArgumentException("immersive_bind_owner_ambiguous");
+                section = owner;
+                if (outer) {
+                    constructor.setAccessible(true);
+                    captures.add(constructor);
+                }
+            }
+        }
+        if (section == null || captures.isEmpty()) throw new NoSuchMethodException("immersive_bind_missing");
+        if (captures.size() > 4) throw new IllegalArgumentException("immersive_bind_budget");
+        Field viewModel = null;
+        for (ClassData data : dex.findClass(FindClass.create().matcher(
+                ClassMatcher.create().className(IMMERSIVE_VM_COROUTINE, StringMatchType.StartsWith)))) {
+            for (Constructor<?> constructor : data.getInstance(loader).getDeclaredConstructors()) {
+                Class<?> owner = coroutineOwner(constructor);
+                if (owner == null) continue;
+                Field field;
+                try {
+                    field = ArtworkModelAccess.uniqueField(section, owner);
+                } catch (NoSuchFieldException notHeld) {
+                    continue;
+                }
+                if (viewModel != null && !viewModel.equals(field)) throw new IllegalArgumentException("immersive_vm_ambiguous");
+                viewModel = field;
+            }
+        }
+        if (viewModel == null) throw new NoSuchFieldException("immersive_vm_missing");
+        return new SurfaceTargets(section, viewModel, List.of(), List.copyOf(captures), sectionDispose(section),
+                "img_large_album_art", ArtworkPlaybackPolicy.Surface.IMMERSIVE);
+    }
+
+    /** First argument of a Kotlin coroutine constructor {@code (owner, Continuation)}, or null. */
+    static Class<?> coroutineOwner(Constructor<?> constructor) {
+        Class<?>[] types = constructor.getParameterTypes();
+        if (types.length != 2 || types[0].isPrimitive() || types[0].isInterface()
+                || !types[1].getName().equals(kotlinContinuationName())) return null;
+        return types[0];
+    }
+
+    /** Built from characters so R8 cannot rewrite it when this APK's own Kotlin is renamed. */
+    private static String kotlinContinuationName() {
+        return new String(new char[]{
+                'k', 'o', 't', 'l', 'i', 'n', '.', 'c', 'o', 'r', 'o', 'u', 't', 'i', 'n', 'e', 's', '.',
+                'C', 'o', 'n', 't', 'i', 'n', 'u', 'a', 't', 'i', 'o', 'n'});
+    }
+
+    private static Method sectionDispose(Class<?> section) throws NoSuchMethodException {
+        Method dispose = section.getMethod("dispose");
+        if (dispose.getReturnType() != void.class || Modifier.isStatic(dispose.getModifiers())) {
+            throw new IllegalArgumentException("section_dispose_shape");
+        }
+        return dispose;
     }
 
     private static String describe(Throwable error) {
@@ -199,11 +337,8 @@ public final class ArtworkCompatibilityResolver {
             }
             if (constructors.size() != 1) throw new IllegalArgumentException("section_constructor_ambiguous");
             Field field = ArtworkModelAccess.uniqueField(section, viewModel);
-            Method dispose = section.getMethod("dispose");
-            if (dispose.getReturnType() != void.class || Modifier.isStatic(dispose.getModifiers())) {
-                throw new IllegalArgumentException("section_dispose_shape");
-            }
-            return new SurfaceTargets(section, field, List.copyOf(constructors), dispose, imageResource, surface);
+            return new SurfaceTargets(section, field, List.copyOf(constructors), List.of(),
+                    sectionDispose(section), imageResource, surface);
     }
 
     /**
