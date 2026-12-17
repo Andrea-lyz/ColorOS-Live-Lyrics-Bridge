@@ -8,6 +8,7 @@ HOOK_ID_MEDIA_DATA_LOAD_METADATA = "oplus-media-data-load-metadata" uses=1
 HOOK_ID_MEDIA_DATA_METADATA_CHANGED = "oplus-media-data-metadata-changed" uses=1
 HOOK_ID_OPLUS_HISTORY_WHITELIST = "oplus-media-history-whitelist-salt" uses=1
 HOOK_ID_OPLUS_MEDIA_BLACKLIST = "oplus-media-blacklist-bypass" uses=1
+HOOK_ID_PLAYER_INFO_LYRIC_CARRY_OVER = "systemui-player-info-lyric-carry-over" uses=1
 HOOK_ID_PLUGIN_CLASS_LOADER_CONSTRUCTOR = "oplus-word-plugin-classloader-constructor" uses=2
 HOOK_ID_PLUGIN_CLASS_LOADER_FACTORY = "oplus-word-plugin-classloader-factory" uses=1
 HOOK_ID_RECYCLER_ADAPTER_NOTIFY_CHANGED = "oplus-word-recycler-adapter-notify-changed" uses=1

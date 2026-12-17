@@ -166,6 +166,11 @@ final class KuWoSystemUiCompat {
         this.pluginGeneration = pluginGeneration;
     }
 
+    /** The runtime the compatibility hooks report to, shared with other SystemUI compat hooks. */
+    Host host() {
+        return host;
+    }
+
     /** A new plugin ClassLoader generation: forget the previous generation's resolution. */
     void resetForPluginGeneration() {
         oplusPluginMediaModelHookInstalled = false;
