@@ -1360,6 +1360,7 @@ public final class LockscreenLyricsModule extends XposedModule {
             kuWoCompat.installKuWoCarLyricLoadMetadataHook(
                     classLoader,
                     "com.android.systemui.media.controls.domain.pipeline.LegacyMediaDataManagerImpl");
+            new SystemUiPlayerInfoLyricCompat(kuWoCompat.host()).installPlayerInfoLyricCarryOverHook(classLoader);
 
             Method mediaDataToBundle = targets.mediaDataToBundle;
             mediaDataToBundle.setAccessible(true);
