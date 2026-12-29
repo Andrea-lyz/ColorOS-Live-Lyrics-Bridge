@@ -13,7 +13,7 @@ Bring lyrics from more music apps to the native ColorOS / OPlus lock-screen lyri
 
 This is not a floating overlay. It passes a player's full lyric timeline to the system UI, keeping the ColorOS look, transitions, and always-on display while adding word-by-word highlighting, translations, and appearance controls.
 
-> Current release: **v5.2.1** ([release notes](.github/release-notes/5.2.1.md)).
+> Current release: **v5.2.2** ([release notes](.github/release-notes/5.2.2.md)).
 
 ## What it does
 
