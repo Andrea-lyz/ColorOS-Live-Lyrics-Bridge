@@ -94,6 +94,14 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
 
+      # Written on main by build-debug.yml.
+      - name: Restore Robolectric android-all
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.m2/repository/org/robolectric/android-all-instrumented
+          key: robolectric-android-all-${{ github.sha }}
+          restore-keys: robolectric-android-all-
+
       - name: Validate Bridge release contract
         shell: pwsh
         run: ./scripts/validate-release-contract.ps1

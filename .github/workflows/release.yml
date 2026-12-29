@@ -139,8 +139,20 @@ jobs:
           distribution: temurin
           java-version: ${{ env.JAVA_VERSION }}
 
+      # Read-only so build-debug.yml on main stays the only cache writer: an entry written by this
+      # job would be preferred by every later tag, even after dependencies change on main.
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: true
+
+      # Written on main by build-debug.yml.
+      - name: Restore Robolectric android-all
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.m2/repository/org/robolectric/android-all-instrumented
+          key: robolectric-android-all-${{ github.sha }}
+          restore-keys: robolectric-android-all-
 
       - name: Validate Bridge release contract
         shell: pwsh
