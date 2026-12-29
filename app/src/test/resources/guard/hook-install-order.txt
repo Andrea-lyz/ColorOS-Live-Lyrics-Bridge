@@ -4,6 +4,9 @@ hookAodMediaSupportMethod
   HOOK_ID_AOD_MEDIA_SUPPORT + "-" + methodName -> onAodMediaSupportLookup
 hookRecyclerAdapterNotifyMethod
   HOOK_ID_RECYCLER_ADAPTER_NOTIFY_CHANGED + "-" + methodName + "-" + parameterTypes.length -> onRecyclerAdapterNotifyChanged
+install
+  HOOK_ID_MEDIA_CARD_TITLE + "-card" -> onMediaCardCreated
+  HOOK_ID_MEDIA_CARD_TITLE + "-text" -> onMediaCardText
 installKuWoArtworkSnapshotHook
   HOOK_ID_SYSTEMUI_ARTWORK_ICON -> onSystemUiKuWoArtworkLookup
 installKuWoCarLyricLoadMetadataHook

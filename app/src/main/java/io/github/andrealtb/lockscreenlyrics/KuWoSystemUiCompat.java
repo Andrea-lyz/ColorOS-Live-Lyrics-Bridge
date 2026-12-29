@@ -160,10 +160,13 @@ final class KuWoSystemUiCompat {
     private volatile OplusPluginDexKitAdapter.Targets oplusPluginKuWoTargets;
     /** Immersive controller entry resolved in the same DexKit pass as the media-model targets. */
     volatile Method resolvedLyricPositionController;
+    /** Media card title hooks; installed from the same DexKit pass. */
+    final MediaCardTitleHooks mediaCardTitles;
 
     KuWoSystemUiCompat(Host host, PluginHookGenerationManager pluginGeneration) {
         this.host = host;
         this.pluginGeneration = pluginGeneration;
+        this.mediaCardTitles = new MediaCardTitleHooks(host, pluginGeneration);
     }
 
     /** The runtime the compatibility hooks report to, shared with other SystemUI compat hooks. */
@@ -176,6 +179,7 @@ final class KuWoSystemUiCompat {
         oplusPluginMediaModelHookInstalled = false;
         oplusPluginKuWoTargets = null;
         resolvedLyricPositionController = null;
+        mediaCardTitles.resetForPluginGeneration();
     }
 
     private XposedInterface.HookBuilder hook(java.lang.reflect.Executable origin) {
@@ -669,6 +673,8 @@ final class KuWoSystemUiCompat {
                         OplusPluginDexKitAdapter.resolveAll(pluginLoader, LYRICS_RECYCLER_VIEW_CLASS);
                 // Captured before the media-model check so a model miss cannot drop it.
                 resolvedLyricPositionController = resolution.lyricPositionController;
+                mediaCardTitles.install(
+                        pluginLoader, resolution.cardTitle, resolution.cardTitleFailure);
                 // Shares this one plugin scan; the dataset comparison needs it for every player.
                 boolean formatterAccepted =
                         io.github.andrealtb.lockscreenlyrics.render.OfficialLyricDataset

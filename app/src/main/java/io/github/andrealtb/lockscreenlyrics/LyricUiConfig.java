@@ -58,6 +58,12 @@ final class LyricUiConfig {
     final boolean duetSplitEnabled;
     final int lineSpacingTenthsDp;
     final int wrappedLineSpacingTenthsDp;
+    /** Current lyric in place of the song title on the Fluid Cloud card. */
+    final boolean fluidCloudTitleLyricEnabled;
+    /** The same for the Control Center media panel. */
+    final boolean mediaPanelTitleLyricEnabled;
+    /** The same for the media card on the lock screen and in the notification shade. */
+    final boolean notificationCardTitleLyricEnabled;
 
     private LyricUiConfig(Builder builder) {
         schemaVersion = SCHEMA_VERSION;
@@ -114,6 +120,9 @@ final class LyricUiConfig {
         wrappedLineSpacingTenthsDp = roundStep(
                 clamp(builder.wrappedLineSpacingTenthsDp, -10, 80),
                 5);
+        fluidCloudTitleLyricEnabled = builder.fluidCloudTitleLyricEnabled;
+        mediaPanelTitleLyricEnabled = builder.mediaPanelTitleLyricEnabled;
+        notificationCardTitleLyricEnabled = builder.notificationCardTitleLyricEnabled;
     }
 
     static LyricUiConfig defaults() {
@@ -218,6 +227,9 @@ final class LyricUiConfig {
                 && duetSplitEnabled == other.duetSplitEnabled
                 && lineSpacingTenthsDp == other.lineSpacingTenthsDp
                 && wrappedLineSpacingTenthsDp == other.wrappedLineSpacingTenthsDp
+                && fluidCloudTitleLyricEnabled == other.fluidCloudTitleLyricEnabled
+                && mediaPanelTitleLyricEnabled == other.mediaPanelTitleLyricEnabled
+                && notificationCardTitleLyricEnabled == other.notificationCardTitleLyricEnabled
                 && primaryColor.equals(other.primaryColor)
                 && glowColor.equals(other.glowColor)
                 && glowFollowsCover == other.glowFollowsCover;
@@ -239,7 +251,9 @@ final class LyricUiConfig {
                 translationProgressEnabled, charLiftEnabled, charLiftStrengthPercent,
                 screenTimeoutEnabled, screenTimeoutSeconds,
                 mainFontTenthsSp, translationFontRatioPercent, fontWeight, alignment,
-                duetSplitEnabled, lineSpacingTenthsDp, wrappedLineSpacingTenthsDp);
+                duetSplitEnabled, lineSpacingTenthsDp, wrappedLineSpacingTenthsDp,
+                fluidCloudTitleLyricEnabled, mediaPanelTitleLyricEnabled,
+                notificationCardTitleLyricEnabled);
     }
 
     static final class Builder {
@@ -280,6 +294,9 @@ final class LyricUiConfig {
         private int fontWeight = WEIGHT_SYSTEM;
         private int alignment = ALIGN_START;
         private boolean duetSplitEnabled = true;
+        private boolean fluidCloudTitleLyricEnabled = true;
+        private boolean mediaPanelTitleLyricEnabled = true;
+        private boolean notificationCardTitleLyricEnabled = true;
         private int lineSpacingTenthsDp;
         private int wrappedLineSpacingTenthsDp;
 
@@ -325,6 +342,9 @@ final class LyricUiConfig {
             fontWeight = source.fontWeight;
             alignment = source.alignment;
             duetSplitEnabled = source.duetSplitEnabled;
+            fluidCloudTitleLyricEnabled = source.fluidCloudTitleLyricEnabled;
+            mediaPanelTitleLyricEnabled = source.mediaPanelTitleLyricEnabled;
+            notificationCardTitleLyricEnabled = source.notificationCardTitleLyricEnabled;
             lineSpacingTenthsDp = source.lineSpacingTenthsDp;
             wrappedLineSpacingTenthsDp = source.wrappedLineSpacingTenthsDp;
         }
@@ -387,6 +407,9 @@ final class LyricUiConfig {
         Builder fontWeight(int v) { fontWeight = v; return this; }
         Builder alignment(int v) { alignment = v; return this; }
         Builder duetSplitEnabled(boolean v) { duetSplitEnabled = v; return this; }
+        Builder fluidCloudTitleLyricEnabled(boolean v) { fluidCloudTitleLyricEnabled = v; return this; }
+        Builder mediaPanelTitleLyricEnabled(boolean v) { mediaPanelTitleLyricEnabled = v; return this; }
+        Builder notificationCardTitleLyricEnabled(boolean v) { notificationCardTitleLyricEnabled = v; return this; }
         Builder lineSpacingTenthsDp(int v) { lineSpacingTenthsDp = v; return this; }
         Builder wrappedLineSpacingTenthsDp(int v) {
             wrappedLineSpacingTenthsDp = v;

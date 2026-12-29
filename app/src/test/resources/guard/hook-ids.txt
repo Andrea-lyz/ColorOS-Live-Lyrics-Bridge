@@ -4,6 +4,7 @@ HOOK_ID_IMAGE_VIEW_SET_IMAGE_BITMAP = "oplus-translation-button-image-bitmap" us
 HOOK_ID_IMAGE_VIEW_SET_IMAGE_DRAWABLE = "oplus-translation-button-image-drawable" uses=1
 HOOK_ID_LYRICS_RECYCLER = "oplus-word-lyrics-recycler" uses=8
 HOOK_ID_LYRICS_RECYCLER_NOTIFY_GUARD = "oplus-word-lyrics-recycler-notify-guard" uses=0
+HOOK_ID_MEDIA_CARD_TITLE = "oplus-media-card-title" uses=2
 HOOK_ID_MEDIA_DATA_LOAD_METADATA = "oplus-media-data-load-metadata" uses=1
 HOOK_ID_MEDIA_DATA_METADATA_CHANGED = "oplus-media-data-metadata-changed" uses=1
 HOOK_ID_OPLUS_HISTORY_WHITELIST = "oplus-media-history-whitelist-salt" uses=1

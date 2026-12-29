@@ -360,6 +360,14 @@ public final class LockscreenLyricsModule extends XposedModule {
                 public void error(String message, Throwable throwable) {
                     LockscreenLyricsModule.this.error(message, throwable);
                 }
+
+                @Override
+                public boolean mediaPanelTitleLyricEnabled() {
+                    return LyricUiConfigRepository.loadedOrSaved(
+                            lyricUiConfig,
+                            lyricUiStyleSettingsLoadedAtElapsedMs >= 0L,
+                            currentApplicationContext()).mediaPanelTitleLyricEnabled;
+                }
             });
     private volatile boolean oplusMediaPolicyHooksInstalled;
     private volatile boolean translationToggleActionHookInstalled;
@@ -8421,6 +8429,9 @@ public final class LockscreenLyricsModule extends XposedModule {
                 lineTimedProgress,
                 translationProgress);
         officialLyricTextRenderer.setConfig(lyricUiConfig);
+        kuWoCompat.mediaCardTitles.setLyricEnabled(
+                lyricUiConfig.fluidCloudTitleLyricEnabled,
+                lyricUiConfig.notificationCardTitleLyricEnabled);
         if (!changed) {
             return;
         }

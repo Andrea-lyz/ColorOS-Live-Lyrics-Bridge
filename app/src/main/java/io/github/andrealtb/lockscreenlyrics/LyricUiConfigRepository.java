@@ -1,5 +1,6 @@
 package io.github.andrealtb.lockscreenlyrics;
 
+import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Bundle;
@@ -37,6 +38,20 @@ final class LyricUiConfigRepository {
                     LyricUiConfigCodec.LEGACY_METADATA_CLEANUP_RULES).apply();
         }
         return config;
+    }
+
+    /**
+     * The runtime's config, or the saved one while the runtime has not loaded its settings yet:
+     * SystemUI can build the first song's lyric data before the settings load runs.
+     */
+    static LyricUiConfig loadedOrSaved(LyricUiConfig runtime, boolean loaded, Context context) {
+        if (loaded || context == null) return runtime;
+        try {
+            return load(context.getSharedPreferences(
+                    LyricUiSettings.PREFERENCES_NAME, Context.MODE_PRIVATE));
+        } catch (RuntimeException unavailable) {
+            return runtime;
+        }
     }
 
     static void save(SharedPreferences preferences, LyricUiConfig config) {

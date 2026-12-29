@@ -127,7 +127,10 @@ final class OplusMediaPolicyHooks {
             "oplus-media-blacklist-bypass";
     private static final String HOOK_ID_AOD_MEDIA_SUPPORT =
             "oplus-aod-media-support";
+    /** Panoramic AOD (4), notification / lock screen lyrics (16) and the media panel title (32). */
     private static final int OPLUS_LYRIC_ENTRANCE_ALL = 52;
+    /** Read only by the Control Center media panel and the media output page. */
+    private static final int OPLUS_LYRIC_ENTRANCE_MEDIA_PANEL = 32;
 
     private volatile boolean oplusHistoryWhitelistHookInstalled;
     private volatile boolean oplusMediaBlacklistHookInstalled;
@@ -152,6 +155,9 @@ final class OplusMediaPolicyHooks {
         void infoAlways(BridgeDebugArea area, String event, String message);
 
         void error(String message, Throwable throwable);
+
+        /** The user keeps the current lyric in the media panel title. */
+        boolean mediaPanelTitleLyricEnabled();
     }
 
     private final Host host;
@@ -412,19 +418,29 @@ final class OplusMediaPolicyHooks {
         String packageName = packageNameArg instanceof String ? (String) packageNameArg : "";
         Object result = chain.proceed();
         int original = result instanceof Number ? ((Number) result).intValue() : 0;
-        int overrideResult = 0;
-        if (original != 0) {
+        int overrideResult = lyricEntrance(
+                original,
+                original == 0 && isModuleManagedPlayerPackage(packageName),
+                host.mediaPanelTitleLyricEnabled());
+        if (overrideResult == original) {
             return result;
         }
-        if (isModuleManagedPlayerPackage(packageName)) {
-            overrideResult = OPLUS_LYRIC_ENTRANCE_ALL;
-            if (!oplusLyricEntranceOverrideLogged) {
-                oplusLyricEntranceOverrideLogged = true;
-                info(BridgeDebugArea.MEDIA, BridgeEvents.DETAIL, "OPlus lyric entrance normalized: package=" + packageName
-                        + ", " + original + "->" + overrideResult);
-            }
+        if (!oplusLyricEntranceOverrideLogged) {
+            oplusLyricEntranceOverrideLogged = true;
+            info(BridgeDebugArea.MEDIA, BridgeEvents.DETAIL, "OPlus lyric entrance normalized: package=" + packageName
+                    + ", " + original + "->" + overrideResult);
         }
         return overrideResult;
+    }
+
+    /**
+     * Module-managed players without a vendor entrance get every entrance; a vendor value is kept.
+     * With lyrics off in the panel title only the media panel bit is removed, so lock screen and AOD
+     * lyrics never depend on that setting. SystemUI stores the value with each song's lyric data.
+     */
+    static int lyricEntrance(int vendor, boolean managed, boolean panelTitleLyric) {
+        int entrance = vendor == 0 && managed ? OPLUS_LYRIC_ENTRANCE_ALL : vendor;
+        return panelTitleLyric ? entrance : entrance & ~OPLUS_LYRIC_ENTRANCE_MEDIA_PANEL;
     }
 
     /**

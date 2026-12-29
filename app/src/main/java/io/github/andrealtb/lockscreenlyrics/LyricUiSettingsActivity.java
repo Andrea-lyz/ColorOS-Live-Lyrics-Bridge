@@ -139,6 +139,9 @@ public final class LyricUiSettingsActivity extends SettingsBaseActivity {
     private TextView charLiftDependencyHint;
     private Slider charLiftStrength;
     private View charLiftStrengthRow;
+    private MaterialSwitch fluidCloudTitleLyric;
+    private MaterialSwitch mediaPanelTitleLyric;
+    private MaterialSwitch notificationCardTitleLyric;
     private MaterialSwitch screenTimeout;
     private EditText screenTimeoutSeconds;
     private View screenTimeoutSecondsRow;
@@ -578,6 +581,33 @@ public final class LyricUiSettingsActivity extends SettingsBaseActivity {
                 screenTimeoutSeconds));
         screen.addView(screenTimeoutSecondsRow, matchWrap());
         content.addView(screen, marginBottom(dp(12)));
+
+        LinearLayout mediaTitle = card();
+        mediaTitle.addView(section(
+                R.drawable.ic_sec_typography,
+                getString(R.string.settings_section_media_title),
+                "MEDIA TITLE"));
+        fluidCloudTitleLyric = toggle(getString(R.string.setting_title_lyric_fluid_cloud), true);
+        mediaTitle.addView(fluidCloudTitleLyric);
+        mediaPanelTitleLyric = toggle(getString(R.string.setting_title_lyric_media_panel), true);
+        mediaTitle.addView(mediaPanelTitleLyric);
+        // SystemUI fixes the media panel's lyric entrance when it loads a song.
+        TextView mediaTitleTiming = text(
+                getString(R.string.media_title_lyric_timing),
+                12,
+                getColor(R.color.settings_text_secondary));
+        mediaTitleTiming.setPadding(dp(17), 0, dp(17), dp(4));
+        mediaTitle.addView(mediaTitleTiming, matchWrap());
+        notificationCardTitleLyric = toggle(
+                getString(R.string.setting_title_lyric_notification_card), true);
+        mediaTitle.addView(notificationCardTitleLyric);
+        TextView mediaTitleHint = text(
+                getString(R.string.media_title_lyric_hint),
+                10.5f,
+                getColor(R.color.settings_text_muted));
+        mediaTitleHint.setPadding(dp(17), 0, dp(17), dp(9));
+        mediaTitle.addView(mediaTitleHint, matchWrap());
+        content.addView(mediaTitle, marginBottom(dp(12)));
 
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
@@ -1413,7 +1443,8 @@ public final class LyricUiSettingsActivity extends SettingsBaseActivity {
             changed.onClick(view);
         });
         for (MaterialSwitch toggle : new MaterialSwitch[]{
-                passiveVerticalPan, translationMarquee, duetSplit}) {
+                passiveVerticalPan, translationMarquee, duetSplit,
+                fluidCloudTitleLyric, mediaPanelTitleLyric, notificationCardTitleLyric}) {
             toggle.setOnClickListener(changed);
         }
         lineTimedProgress.setOnClickListener(view -> {
@@ -1730,6 +1761,9 @@ public final class LyricUiSettingsActivity extends SettingsBaseActivity {
                 .passiveVerticalPanEnabled(passiveVerticalPan.isChecked())
                 .translationMarqueeEnabled(translationMarquee.isChecked())
                 .duetSplitEnabled(duetSplit.isChecked())
+                .fluidCloudTitleLyricEnabled(fluidCloudTitleLyric.isChecked())
+                .mediaPanelTitleLyricEnabled(mediaPanelTitleLyric.isChecked())
+                .notificationCardTitleLyricEnabled(notificationCardTitleLyric.isChecked())
                 .maxRefreshRateHz(refresh)
                 .defaultTranslationEnabled(draft.defaultTranslationEnabled)
                 .lineTimedProgressEnabled(lineTimedProgress.isChecked())
@@ -1771,6 +1805,9 @@ public final class LyricUiSettingsActivity extends SettingsBaseActivity {
         passiveVerticalPan.setChecked(config.passiveVerticalPanEnabled);
         translationMarquee.setChecked(config.translationMarqueeEnabled);
         duetSplit.setChecked(config.duetSplitEnabled);
+        fluidCloudTitleLyric.setChecked(config.fluidCloudTitleLyricEnabled);
+        mediaPanelTitleLyric.setChecked(config.mediaPanelTitleLyricEnabled);
+        notificationCardTitleLyric.setChecked(config.notificationCardTitleLyricEnabled);
         refreshRateSelection = indexOfRefresh(config.maxRefreshRateHz);
         if (refreshRate != null) {
             refreshRate.setText(refreshRateLabels()[refreshRateSelection]);

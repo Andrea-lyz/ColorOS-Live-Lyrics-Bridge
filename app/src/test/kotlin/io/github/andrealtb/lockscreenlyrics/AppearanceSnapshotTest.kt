@@ -19,10 +19,14 @@ class AppearanceSnapshotTest {
         assertNull(s.artworkProvider)
         // Same order as the reorganised old page (§14.18).
         assertEquals(listOf(R.string.settings_section_color, R.string.settings_section_typography,
-            R.string.appearance_section_effects, R.string.settings_section_motion_refresh, R.string.settings_section_screen),
+            R.string.appearance_section_effects, R.string.settings_section_motion_refresh, R.string.settings_section_screen,
+            R.string.settings_section_media_title),
             appearanceGroups(s).map { it.title })
         assertEquals(AppearanceValue.Res(R.string.appearance_screen_always), lines(s)[R.string.setting_screen_timeout])
         assertEquals(AppearanceValue.Res(R.string.refresh_follow_screen), lines(s)[R.string.setting_refresh_limit])
+        assertEquals(AppearanceValue.Res(R.string.visual_state_on), lines(s)[R.string.setting_title_lyric_fluid_cloud])
+        assertEquals(AppearanceValue.Res(R.string.visual_state_on), lines(s)[R.string.setting_title_lyric_media_panel])
+        assertEquals(AppearanceValue.Res(R.string.visual_state_on), lines(s)[R.string.setting_title_lyric_notification_card])
         assertEquals(AppearanceValue.Res(R.string.artwork_settings_link_sub_off), artworkValue(s))
     }
 
@@ -58,6 +62,13 @@ class AppearanceSnapshotTest {
         assertEquals(AppearanceValue.Res(R.string.visual_state_off), lines(off)[R.string.setting_screen_timeout])
         val timed = AppearanceSnapshot(LyricUiConfig.defaults().buildUpon().screenTimeoutSeconds(90).build(), null, null)
         assertEquals(AppearanceValue.Format(R.string.appearance_seconds, 90), lines(timed)[R.string.setting_screen_timeout])
+    }
+
+    @Test fun eachTitleLyricSwitchShowsItsOwnState() {
+        val s = AppearanceSnapshot(LyricUiConfig.defaults().buildUpon().mediaPanelTitleLyricEnabled(false).build(), null, null)
+        assertEquals(AppearanceValue.Res(R.string.visual_state_on), lines(s)[R.string.setting_title_lyric_fluid_cloud])
+        assertEquals(AppearanceValue.Res(R.string.visual_state_off), lines(s)[R.string.setting_title_lyric_media_panel])
+        assertEquals(AppearanceValue.Res(R.string.visual_state_on), lines(s)[R.string.setting_title_lyric_notification_card])
     }
 
     @Test fun aProviderProblemDropsTheLabel() {

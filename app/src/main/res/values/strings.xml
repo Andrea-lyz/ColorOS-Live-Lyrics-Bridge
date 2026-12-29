@@ -550,6 +550,12 @@
     <string name="appearance_lyric_card">歌词外观</string>
     <string name="appearance_preset_value">风格：%1$s</string>
     <string name="settings_section_screen">屏幕</string>
+    <string name="settings_section_media_title">标题显示歌词</string>
+    <string name="setting_title_lyric_fluid_cloud">流体云卡片</string>
+    <string name="setting_title_lyric_media_panel">控制中心媒体面板</string>
+    <string name="media_title_lyric_timing">控制中心要切到下一首歌才会生效，另外两处立即生效。</string>
+    <string name="setting_title_lyric_notification_card">锁屏与通知栏卡片</string>
+    <string name="media_title_lyric_hint">开启后，标题随播放显示当前歌词；关闭后，标题显示歌名，副标题显示歌手。锁屏歌词页不受影响。</string>
     <string name="appearance_language">界面语言</string>
     <string name="appearance_language_zh">中文</string>
     <string name="appearance_language_en">English</string>
