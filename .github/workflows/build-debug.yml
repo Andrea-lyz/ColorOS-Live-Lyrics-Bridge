@@ -50,6 +50,16 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
 
+      # Robolectric downloads android-all at test time into ~/.m2, which setup-gradle does not
+      # cache. Tags and release branches can only read entries written on main, by this job.
+      - name: Restore Robolectric android-all
+        id: android-all
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.m2/repository/org/robolectric/android-all-instrumented
+          key: robolectric-android-all-${{ github.sha }}
+          restore-keys: robolectric-android-all-
+
       - name: Make Gradle wrapper executable
         run: chmod +x ./gradlew
 
@@ -60,9 +70,27 @@ jobs:
       - name: Test, lint, and build debug APK
         run: ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
 
+      # The key names the jars, so a new SDK level or Robolectric version makes a new entry.
+      - name: Resolve android-all cache key
+        id: android-all-key
+        if: github.ref == 'refs/heads/main'
+        run: echo "key=robolectric-android-all-$(ls ~/.m2/repository/org/robolectric/android-all-instrumented | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+
+      - name: Save Robolectric android-all
+        if: github.ref == 'refs/heads/main' && steps.android-all-key.outputs.key != steps.android-all.outputs.cache-matched-key
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.m2/repository/org/robolectric/android-all-instrumented
+          key: ${{ steps.android-all-key.outputs.key }}
+
       - name: Upload debug APK
         uses: actions/upload-artifact@v7
         with:
           name: coloros-live-lyrics-bridge-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+      # The debug build does not resolve what assembleRelease adds; fetch it so tags find it cached.
+      - name: Download release-only dependencies
+        if: github.ref == 'refs/heads/main'
+        run: ./gradlew :app:produceReleaseComposeMapping
