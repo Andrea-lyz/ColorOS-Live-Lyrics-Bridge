@@ -13,6 +13,13 @@ public final class WordLyricRenderConstants {
     private WordLyricRenderConstants() {
     }
 
+    /**
+     * Upper bound for one lyric row: 1600 code points plus normalization spaces and surrogate
+     * pairs. Credits and spoken interludes run past 240 characters, and a row over the bound is
+     * drawn blank, so the bound only guards against text that is not a lyric at all.
+     */
+    public static final int LYRIC_ROW_LENGTH_LIMIT = 4800;
+
     public static final float OFFICIAL_LYRIC_INACTIVE_ROW_SCALE = 0.9f;
 
     public static final boolean OFFICIAL_SLOT_ALIAS_REUSE_ENABLED = true;

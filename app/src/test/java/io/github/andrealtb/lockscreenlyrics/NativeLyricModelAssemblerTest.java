@@ -429,4 +429,103 @@ public final class NativeLyricModelAssemblerTest {
         assertEquals(censored, model.lineAtBoundRow(1, nativeText, 60_210L));
         assertEquals(model.lines.get(2), model.officialLines.get(2));
     }
+
+    /** Every native row must resolve to a line that spells it, or it is drawn blank. */
+    private static void assertEveryRowHasItsLine(WordLyricModel model, String... rows) {
+        assertEquals(rows.length, model.officialLines.size());
+        for (int i = 0; i < rows.length; i++) {
+            WordLine line = model.officialLines.get(i);
+            assertNotNull("row " + i + " is blank: " + rows[i], line);
+            assertEquals(rows[i], line.text);
+            assertEquals(i, model.indexOfLine(line));
+        }
+    }
+
+    @Test
+    public void loneRowWithoutWordTimingKeepsItsOwnLine() {
+        String raw = "[00:36.000]<00:36.000>너를<00:36.400>사랑해<00:37.000>\n"
+                + "[00:37.210]있었나\n"
+                + "[00:38.500]<00:38.500>그대로<00:38.900>있어<00:39.500>";
+        String display = "[00:36.000]너를사랑해\n[00:37.210]있었나\n[00:38.500]그대로있어";
+
+        WordLyricModel model = assembler().assemble(raw, true, display, true, "").model;
+
+        assertEveryRowHasItsLine(model, "너를사랑해", "있었나", "그대로있어");
+        assertEquals("", model.lines.get(0).translation);
+        assertEquals(LyricTimingMode.LINE_TIMED, model.lines.get(1).timingMode);
+        assertEquals(38_500L, model.lines.get(1).endTimeMillis);
+    }
+
+    @Test
+    public void creditRowsBeforeWordTimedLyricsKeepTheirLines() {
+        String raw = "[00:00.000]作词: 姚若龙\n[00:01.000]作曲: 林俊杰\n"
+                + "[00:17.230]<00:17.230>泪<00:17.500>有<00:17.800>点<00:18.100>咸<00:18.600>";
+        String display = "[00:00.000]作词: 姚若龙\n[00:01.000]作曲: 林俊杰\n[00:17.230]泪有点咸";
+
+        assertEveryRowHasItsLine(
+                assembler().assemble(raw, true, display, true, "").model,
+                "作词: 姚若龙", "作曲: 林俊杰", "泪有点咸");
+    }
+
+    @Test
+    public void rowsThatStartCloseTogetherKeepTheirLines() {
+        String lyric = "[00:44.880]Lock me up and throw away the key\n"
+                + "[00:45.000]Give me tough love\n"
+                + "[00:49.000]Tell nobody I control you";
+
+        assertEveryRowHasItsLine(
+                assembler().assemble(lyric, true, lyric, true, "").model,
+                "Lock me up and throw away the key",
+                "Give me tough love",
+                "Tell nobody I control you");
+    }
+
+    @Test
+    public void repeatedRowBindsToItsOwnTimeInsteadOfAnEarlierRepeat() {
+        String lyric = "[00:10.000]Give me tough love\n"
+                + "[00:44.880]Lock me up and throw away the key\n"
+                + "[00:45.000]Give me tough love\n"
+                + "[00:49.000]Tell nobody I control you";
+
+        WordLyricModel model = assembler().assemble(lyric, true, lyric, true, "").model;
+
+        assertEquals(10_000L, model.officialLines.get(0).timeMillis);
+        assertEquals(45_000L, model.officialLines.get(2).timeMillis);
+    }
+
+    @Test
+    public void restoredRowLeavesTheRealTranslationToTheTranslationLane() {
+        String raw = "[00:36.000]<00:36.000>너를<00:36.400>사랑해<00:37.000>\n[00:37.210]있었나";
+        String display = "[00:36.000]너를사랑해\n[00:37.210]있었나";
+        String translation = "[00:36.000]我爱你\n[00:37.210]有过吗";
+
+        WordLyricModel model = assembler().assemble(raw, true, display, true, translation).model;
+
+        assertEquals("我爱你", model.officialLines.get(0).translation);
+        assertEquals("有过吗", model.officialLines.get(1).translation);
+    }
+
+    @Test
+    public void delayedTranslationWithoutItsOwnRowStillAttaches() {
+        String raw = "[00:01.000]<00:01.000>Hello <00:01.400>world<00:01.900>\n[00:01.900]你好世界";
+        String display = "[00:01.000]Hello world";
+
+        WordLyricModel model = assembler().assemble(raw, true, display, true, "").model;
+
+        assertEveryRowHasItsLine(model, "Hello world");
+        assertEquals("你好世界", model.lines.get(0).translation);
+    }
+
+    @Test
+    public void separatelyTimedSpacesStayInTheLine() {
+        String raw = "[01:30.980]<01:30.980>木星も<01:31.300> <01:31.350>月も<01:31.700> "
+                + "<01:31.750>突き抜けなきゃ<01:33.000>";
+        String display = "[01:30.980]木星も 月も 突き抜けなきゃ";
+
+        WordLine line = assembler().assemble(raw, true, display, true, "").model.lines.get(0);
+
+        assertEquals("木星も 月も 突き抜けなきゃ", line.text);
+        assertEquals(3, line.words.size());
+        assertEquals(93_000L, line.endTimeMillis);
+    }
 }
