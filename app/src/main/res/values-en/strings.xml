@@ -544,6 +544,12 @@
     <string name="appearance_lyric_card">Lyric appearance</string>
     <string name="appearance_preset_value">Style: %1$s</string>
     <string name="settings_section_screen">Screen</string>
+    <string name="settings_section_media_title">Lyrics in media titles</string>
+    <string name="setting_title_lyric_fluid_cloud">Fluid Cloud card</string>
+    <string name="setting_title_lyric_media_panel">Control Center media panel</string>
+    <string name="media_title_lyric_timing">Control Center changes when the next song starts; the other two change right away.</string>
+    <string name="setting_title_lyric_notification_card">Lock screen and notification card</string>
+    <string name="media_title_lyric_hint">When on, the title follows the current lyric. When off, the title shows the song and the line below shows the artist. The lock screen lyrics page is not affected.</string>
     <string name="appearance_language">Language</string>
     <string name="appearance_language_zh">中文</string>
     <string name="appearance_language_en">English</string>

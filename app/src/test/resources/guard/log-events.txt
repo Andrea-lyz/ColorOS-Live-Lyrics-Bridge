@@ -41,12 +41,12 @@ BridgeEvents.AOD_TRANSITION x5
 BridgeEvents.ARTWORK_PROBE x1
 BridgeEvents.CHAR_LIFT_UNAVAILABLE x3
 BridgeEvents.DEBUG_CONFIG_APPLIED x2
-BridgeEvents.DETAIL x58
+BridgeEvents.DETAIL x59
 BridgeEvents.FAILURE x1
 BridgeEvents.FEATURE_DEGRADED x1
 BridgeEvents.FEATURE_RECOVERED x2
 BridgeEvents.HOOK_FAILED x3
-BridgeEvents.HOOK_INSTALLED x23
+BridgeEvents.HOOK_INSTALLED x24
 BridgeEvents.LYRIC_CUSTOM_FRAME x1
 BridgeEvents.LYRIC_HANDOFF x5
 BridgeEvents.LYRIC_MODEL_RETAINED x2

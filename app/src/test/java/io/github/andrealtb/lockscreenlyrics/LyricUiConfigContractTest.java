@@ -55,7 +55,10 @@ public final class LyricUiConfigContractTest {
             "alignment",
             "duetSplitEnabled",
             "lineSpacingTenthsDp",
-            "wrappedLineSpacingTenthsDp");
+            "wrappedLineSpacingTenthsDp",
+            "fluidCloudTitleLyricEnabled",
+            "mediaPanelTitleLyricEnabled",
+            "notificationCardTitleLyricEnabled");
     @Test
     public void everySchemaThreeFieldRoundTripsThroughCanonicalCodecMap() {
         LyricUiConfig source = LyricUiConfig.defaults().buildUpon()
@@ -98,6 +101,9 @@ public final class LyricUiConfigContractTest {
                 .duetSplitEnabled(false)
                 .lineSpacingTenthsDp(35)
                 .wrappedLineSpacingTenthsDp(25)
+                .fluidCloudTitleLyricEnabled(false)
+                .mediaPanelTitleLyricEnabled(false)
+                .notificationCardTitleLyricEnabled(false)
                 .build();
 
         Map<String, Object> encoded = LyricUiConfigCodec.encode(source);

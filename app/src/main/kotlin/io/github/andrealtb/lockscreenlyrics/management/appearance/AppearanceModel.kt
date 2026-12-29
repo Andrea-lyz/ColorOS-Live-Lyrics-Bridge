@@ -89,6 +89,11 @@ internal fun appearanceGroups(s: AppearanceSnapshot): List<AppearanceGroup> = li
             else -> AppearanceValue.Res(R.string.appearance_screen_always)
         }),
     )),
+    AppearanceGroup(R.string.settings_section_media_title, listOf(
+        AppearanceLine(R.string.setting_title_lyric_fluid_cloud, onOff(s.fluidCloudTitleLyricOn)),
+        AppearanceLine(R.string.setting_title_lyric_media_panel, onOff(s.mediaPanelTitleLyricOn)),
+        AppearanceLine(R.string.setting_title_lyric_notification_card, onOff(s.notificationCardTitleLyricOn)),
+    )),
 )
 
 /** The dynamic-artwork card's one line, matching the old page's artwork row. */

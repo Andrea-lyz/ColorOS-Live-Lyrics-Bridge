@@ -42,6 +42,10 @@ public final class AppearanceSnapshot {
     public final boolean screenTimeoutOn;
     /** 0 keeps the screen on for as long as lyrics show. */
     public final int screenTimeoutSeconds;
+    /** Lyrics in the media titles of each surface. */
+    public final boolean fluidCloudTitleLyricOn;
+    public final boolean mediaPanelTitleLyricOn;
+    public final boolean notificationCardTitleLyricOn;
     public final Artwork artwork;
     /** Provider label when {@link #artwork} is READY, otherwise null. */
     public final String artworkProvider;
@@ -66,6 +70,9 @@ public final class AppearanceSnapshot {
         charLiftOn = c.charLiftEnabled;
         screenTimeoutOn = c.screenTimeoutEnabled;
         screenTimeoutSeconds = c.screenTimeoutSeconds;
+        fluidCloudTitleLyricOn = c.fluidCloudTitleLyricEnabled;
+        mediaPanelTitleLyricOn = c.mediaPanelTitleLyricEnabled;
+        notificationCardTitleLyricOn = c.notificationCardTitleLyricEnabled;
         this.artwork = artwork == null ? Artwork.OFF : artwork;
         this.artworkProvider = this.artwork == Artwork.READY ? artworkProvider : null;
     }

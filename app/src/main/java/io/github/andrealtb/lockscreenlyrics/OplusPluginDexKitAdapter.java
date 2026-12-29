@@ -71,8 +71,20 @@ final class OplusPluginDexKitAdapter {
             } catch (Throwable ignored) {
                 // Optional: the dataset comparison keeps its legacy-name fallback.
             }
+            MediaCardTitleTargets cardTitle = null;
+            Throwable cardTitleFailure = null;
+            try {
+                cardTitle = MediaCardTitleTargets.bind(
+                        findSingleClass(bridge, classLoader, "MediaPlayerSection",
+                                MediaCardTitleTargets.SECTION_ANCHORS),
+                        findSingleClass(bridge, classLoader, "UIConfig",
+                                MediaCardTitleTargets.UI_CONFIG_ANCHORS));
+            } catch (Throwable t) {
+                cardTitleFailure = t;
+            }
             return new Resolution(
-                    targets, targetsFailure, controller, controllerFailure, nativeTextFormatter);
+                    targets, targetsFailure, controller, controllerFailure, nativeTextFormatter,
+                    cardTitle, cardTitleFailure);
         }
     }
 
@@ -384,18 +396,25 @@ final class OplusPluginDexKitAdapter {
         final Throwable lyricPositionControllerFailure;
         /** Null when no unique formatter was found; never a reason to skip other targets. */
         final Method nativeTextFormatter;
+        /** Null when the media card title could not be bound; the vendor text then stays. */
+        final MediaCardTitleTargets cardTitle;
+        final Throwable cardTitleFailure;
 
         Resolution(
                 Targets targets,
                 Throwable targetsFailure,
                 Method lyricPositionController,
                 Throwable lyricPositionControllerFailure,
-                Method nativeTextFormatter) {
+                Method nativeTextFormatter,
+                MediaCardTitleTargets cardTitle,
+                Throwable cardTitleFailure) {
             this.targets = targets;
             this.targetsFailure = targetsFailure;
             this.lyricPositionController = lyricPositionController;
             this.lyricPositionControllerFailure = lyricPositionControllerFailure;
             this.nativeTextFormatter = nativeTextFormatter;
+            this.cardTitle = cardTitle;
+            this.cardTitleFailure = cardTitleFailure;
         }
 
         Targets requireTargets() {

@@ -47,6 +47,9 @@ final class LyricUiConfigCodec {
     static final String FONT_WEIGHT = "font_weight";
     static final String ALIGNMENT = "alignment";
     static final String DUET_SPLIT_ENABLED = "duet_split_enabled";
+    static final String FLUID_CLOUD_TITLE_LYRIC_ENABLED = "fluid_cloud_title_lyric_enabled";
+    static final String MEDIA_PANEL_TITLE_LYRIC_ENABLED = "media_panel_title_lyric_enabled";
+    static final String NOTIFICATION_CARD_TITLE_LYRIC_ENABLED = "notification_card_title_lyric_enabled";
     static final String LINE_SPACING = "line_spacing_tenths_dp";
     static final String WRAPPED_LINE_SPACING = "wrapped_line_spacing_tenths_dp";
     // Schema 1 only. Kept so migration can explicitly discard the former metadata DSL.
@@ -101,6 +104,9 @@ final class LyricUiConfigCodec {
         values.put(DUET_SPLIT_ENABLED, config.duetSplitEnabled);
         values.put(LINE_SPACING, config.lineSpacingTenthsDp);
         values.put(WRAPPED_LINE_SPACING, config.wrappedLineSpacingTenthsDp);
+        values.put(FLUID_CLOUD_TITLE_LYRIC_ENABLED, config.fluidCloudTitleLyricEnabled);
+        values.put(MEDIA_PANEL_TITLE_LYRIC_ENABLED, config.mediaPanelTitleLyricEnabled);
+        values.put(NOTIFICATION_CARD_TITLE_LYRIC_ENABLED, config.notificationCardTitleLyricEnabled);
         return values;
     }
 
@@ -160,6 +166,9 @@ final class LyricUiConfigCodec {
         if (values.containsKey(DUET_SPLIT_ENABLED)) builder.duetSplitEnabled(bool(values.get(DUET_SPLIT_ENABLED), base.duetSplitEnabled));
         if (values.containsKey(LINE_SPACING)) builder.lineSpacingTenthsDp(integer(values.get(LINE_SPACING), base.lineSpacingTenthsDp));
         if (values.containsKey(WRAPPED_LINE_SPACING)) builder.wrappedLineSpacingTenthsDp(integer(values.get(WRAPPED_LINE_SPACING), base.wrappedLineSpacingTenthsDp));
+        if (values.containsKey(FLUID_CLOUD_TITLE_LYRIC_ENABLED)) builder.fluidCloudTitleLyricEnabled(bool(values.get(FLUID_CLOUD_TITLE_LYRIC_ENABLED), base.fluidCloudTitleLyricEnabled));
+        if (values.containsKey(MEDIA_PANEL_TITLE_LYRIC_ENABLED)) builder.mediaPanelTitleLyricEnabled(bool(values.get(MEDIA_PANEL_TITLE_LYRIC_ENABLED), base.mediaPanelTitleLyricEnabled));
+        if (values.containsKey(NOTIFICATION_CARD_TITLE_LYRIC_ENABLED)) builder.notificationCardTitleLyricEnabled(bool(values.get(NOTIFICATION_CARD_TITLE_LYRIC_ENABLED), base.notificationCardTitleLyricEnabled));
         LyricUiConfig decoded = builder.build();
         if (migrateVisualLayers) {
             decoded = decoded.buildUpon()
