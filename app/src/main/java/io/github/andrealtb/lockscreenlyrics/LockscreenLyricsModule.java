@@ -4371,7 +4371,7 @@ public final class LockscreenLyricsModule extends XposedModule {
             String normalizedText = text == null ? "" : normalizedTextOf(textView);
             if (text != null
                     && text.length() > 0
-                    && text.length() <= lyricTextLengthLimit()
+                    && text.length() <= WordLyricRenderConstants.LYRIC_ROW_LENGTH_LIMIT
                     && model.hasRenderableText(normalizedText)
                     && findContainingLyricsRecyclerView(textView) == recycler
                     && lyricRenderTransactions.rowStatus(recycler, textView, model)
@@ -5673,7 +5673,7 @@ public final class LockscreenLyricsModule extends XposedModule {
             CharSequence text = textView.getText();
             if (text != null
                     && text.length() > 0
-                    && text.length() <= lyricTextLengthLimit()
+                    && text.length() <= WordLyricRenderConstants.LYRIC_ROW_LENGTH_LIMIT
                     && isInLyricsRecyclerView(textView)
                     && lyricRenderTransactions.rowStatus(
                     findContainingLyricsRecyclerView(textView), textView, model)
@@ -5709,7 +5709,7 @@ public final class LockscreenLyricsModule extends XposedModule {
             return;
         }
         CharSequence text = textView.getText();
-        if (text == null || text.length() == 0 || text.length() > lyricTextLengthLimit()) {
+        if (text == null || text.length() == 0 || text.length() > WordLyricRenderConstants.LYRIC_ROW_LENGTH_LIMIT) {
             return;
         }
         prebindOfficialLyricSlotAfterTextMutation(textView);
@@ -5832,7 +5832,7 @@ public final class LockscreenLyricsModule extends XposedModule {
                 return;
             }
             CharSequence text = textView.getText();
-            if (text == null || text.length() == 0 || text.length() > lyricTextLengthLimit()) {
+            if (text == null || text.length() == 0 || text.length() > WordLyricRenderConstants.LYRIC_ROW_LENGTH_LIMIT) {
                 return;
             }
             String normalizedText = normalizedTextOf(textView);
@@ -6552,11 +6552,6 @@ public final class LockscreenLyricsModule extends XposedModule {
         return position;
     }
 
-    private int lyricTextLengthLimit() {
-        // 1600 Unicode code points plus normalization spaces and surrogate pairs.
-        return hasSentenceWindow() ? 4800 : 240;
-    }
-
     private Object drawOfficialLyricTextView(XposedInterface.Chain chain) throws Throwable {
         if (!officialLyricDrawCoordinator.shouldHandleDraw()) {
             return chain.proceed();
@@ -6858,7 +6853,7 @@ public final class LockscreenLyricsModule extends XposedModule {
         ensureScreenTimeoutReceiver(textView.getContext());
 
         CharSequence currentText = textView.getText();
-        if (currentText == null || currentText.length() == 0 || currentText.length() > lyricTextLengthLimit()) {
+        if (currentText == null || currentText.length() == 0 || currentText.length() > WordLyricRenderConstants.LYRIC_ROW_LENGTH_LIMIT) {
             return null;
         }
 
@@ -7234,7 +7229,7 @@ public final class LockscreenLyricsModule extends XposedModule {
 
     private boolean hasUsableLyricText(TextView textView) {
         CharSequence text = textView == null ? null : textView.getText();
-        if (text == null || text.length() == 0 || text.length() > lyricTextLengthLimit()) {
+        if (text == null || text.length() == 0 || text.length() > WordLyricRenderConstants.LYRIC_ROW_LENGTH_LIMIT) {
             return false;
         }
         return !TextUtils.isEmpty(normalizedTextOf(textView));
@@ -7618,7 +7613,7 @@ public final class LockscreenLyricsModule extends XposedModule {
                 continue;
             }
             CharSequence currentText = textView.getText();
-            if (currentText == null || currentText.length() == 0 || currentText.length() > lyricTextLengthLimit()) {
+            if (currentText == null || currentText.length() == 0 || currentText.length() > WordLyricRenderConstants.LYRIC_ROW_LENGTH_LIMIT) {
                 continue;
             }
             String normalized = normalizedTextOf(textView);
@@ -7707,7 +7702,7 @@ public final class LockscreenLyricsModule extends XposedModule {
             CharSequence text = textView.getText();
             String normalized = text == null ? "" : normalizedTextOf(textView);
             if (text != null
-                    && text.length() <= lyricTextLengthLimit()
+                    && text.length() <= WordLyricRenderConstants.LYRIC_ROW_LENGTH_LIMIT
                     && isInLyricsRecyclerView(textView)
                     && (normalized.equals(normalizedLine) || model.hasRenderableText(normalized))
                     && !containsTextView(candidates, textView)) {

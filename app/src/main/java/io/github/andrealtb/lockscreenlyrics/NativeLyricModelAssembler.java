@@ -7,9 +7,13 @@ import static io.github.andrealtb.lockscreenlyrics.LyricModelTraceSupport.isEmpt
 import static io.github.andrealtb.lockscreenlyrics.LyricModelTraceSupport.parseLrcTimeMillis;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import io.github.andrealtb.lockscreenlyrics.diagnostics.BridgeDebugArea;
 import io.github.andrealtb.lockscreenlyrics.diagnostics.BridgeEvents;
@@ -45,6 +49,8 @@ final class NativeLyricModelAssembler {
     static final long SUPPLEMENTAL_MATCH_WINDOW_MS = 120L;
     /** Same window {@link WordLyricModel#findOfficialAliasLine} uses for its nearest-row fallback. */
     static final long OFFICIAL_VARIANT_MATCH_WINDOW_MS = 650L;
+    /** The display lane carries centiseconds, so the same row can start a few ms apart. */
+    static final long PRIMARY_ROW_TIME_TOLERANCE_MS = 10L;
 
     private final LyricParseTraceSink traceSink;
     private String lastDisplaySource;
@@ -121,7 +127,8 @@ final class NativeLyricModelAssembler {
                     model,
                     displayLyric,
                     displayHasTimedLrc,
-                    displaySplitLines);
+                    displaySplitLines,
+                    primaryLyric);
             aliasesApplied = aliasResult.applied;
             firstAlias = aliasResult.firstAlias;
             displayAdded = mergeSupplementalTranslations(
@@ -292,7 +299,8 @@ final class NativeLyricModelAssembler {
             WordLyricModel model,
             String officialLyric,
             boolean officialHasTimedLrc,
-            ArrayList<String> sharedSplitLines) {
+            ArrayList<String> sharedSplitLines,
+            String primaryLyric) {
         if (model == null || model.lines.isEmpty() || !officialHasTimedLrc) {
             return AliasResult.EMPTY;
         }
@@ -308,6 +316,9 @@ final class NativeLyricModelAssembler {
                 : splitRawLyricLines(officialLyric);
         ArrayList<TimedLyricGroup> groups = parseTimedTextGroups(splitLines);
         java.util.HashSet<String> officialTexts = officialNormalizedTexts(groups);
+        PrimaryRowIndex primaryRows = null;
+        ArrayList<WordLine> restoredLines = new ArrayList<>();
+        WordLine openingTitleLine = null;
         for (TimedLyricGroup group : groups) {
             if (group == null) {
                 continue;
@@ -375,6 +386,28 @@ final class NativeLyricModelAssembler {
                     && (openingTitleSlotReuse
                     || textVariantSlot
                     || (displayMatchesMainText && !alreadyMapped));
+            if (reuseSlot && openingTitleSlotReuse) {
+                openingTitleLine = wordLine;
+            }
+            // The opening title row already shows this line, so its own row stays empty on purpose.
+            boolean shownByTitleRow = displayMatchesMainText && wordLine == openingTitleLine;
+            boolean boundElsewhere = reuseSlot && !openingTitleSlotReuse
+                    && Math.abs(wordLine.timeMillis - group.timeMillis)
+                    > OFFICIAL_VARIANT_MATCH_WINDOW_MS;
+            if (!shownByTitleRow && (!reuseSlot || boundElsewhere)) {
+                if (primaryRows == null) {
+                    primaryRows = PrimaryRowIndex.parse(splitRawLyricLines(primaryLyric));
+                }
+                WordLine ownLine = primaryRows.lineFor(group.timeMillis, displayText);
+                if (ownLine != null) {
+                    restoredLines.add(ownLine);
+                    wordLine = ownLine;
+                    displayMatchesMainText = true;
+                    usableTranslationAlias = false;
+                    textVariantSlot = false;
+                    reuseSlot = true;
+                }
+            }
             model.officialLines.add(reuseSlot ? wordLine : null);
             if (reuseSlot && (openingTitleSlotReuse || textVariantSlot)) {
                 model.addOfficialDisplayAlias(officialIndex, normalizedDisplayText);
@@ -415,7 +448,120 @@ final class NativeLyricModelAssembler {
                 }
             }
         }
+        insertRestoredLines(model, restoredLines);
         return new AliasResult(applied, firstAlias);
+    }
+
+    /**
+     * Rows of the primary lyric lane by text. Every native row the primary lane carries needs a
+     * model line of its own: lyrics-core folds rows that start close together, and a lone row
+     * without word timing reads as the previous line's delayed translation. A native row left
+     * without a line keeps its height and is drawn blank for the whole track.
+     */
+    private static final class PrimaryRowIndex {
+        private final HashMap<String, ArrayList<WordLine>> linesByText = new HashMap<>();
+
+        static PrimaryRowIndex parse(List<String> primaryLines) {
+            ArrayList<InlineTimedLyricLine> rows = new ArrayList<>();
+            for (String rawLine : primaryLines) {
+                for (String expanded : OplusLyricNormalizer.splitEmbeddedTimedLines(rawLine)) {
+                    InlineTimedLyricLine row = parseInlineTimedLyricLine(expanded, rows.size());
+                    if (row != null) {
+                        rows.add(row);
+                    }
+                }
+            }
+            rows.sort((left, right) -> Long.compare(left.timeMillis, right.timeMillis));
+            PrimaryRowIndex index = new PrimaryRowIndex();
+            long nextStartMillis = -1L;
+            for (int i = rows.size() - 1; i >= 0; i--) {
+                InlineTimedLyricLine row = rows.get(i);
+                if (i + 1 < rows.size() && rows.get(i + 1).timeMillis > row.timeMillis) {
+                    nextStartMillis = rows.get(i + 1).timeMillis;
+                }
+                index.add(row, nextStartMillis);
+            }
+            return index;
+        }
+
+        private void add(InlineTimedLyricLine row, long nextStartMillis) {
+            // A line without word timing sweeps until the next row starts, as in lyrics-core.
+            long endTimeMillis = !row.inlineTiming
+                    && nextStartMillis - row.timeMillis <= 120_000L
+                    ? Math.max(row.endTimeMillis, nextStartMillis)
+                    : row.endTimeMillis;
+            WordLine line = new WordLine(
+                    row.timeMillis,
+                    row.text,
+                    row.words,
+                    endTimeMillis,
+                    row.inlineTiming ? LyricTimingMode.WORD_TIMED : LyricTimingMode.LINE_TIMED);
+            linesByText.computeIfAbsent(rowKey(row.text), key -> new ArrayList<>()).add(line);
+        }
+
+        WordLine lineFor(long timeMillis, String displayText) {
+            WordLine nearest = null;
+            long nearestDistance = PRIMARY_ROW_TIME_TOLERANCE_MS + 1L;
+            ArrayList<WordLine> candidates = linesByText.get(rowKey(displayText));
+            if (candidates == null) {
+                return null;
+            }
+            for (WordLine candidate : candidates) {
+                long distance = Math.abs(candidate.timeMillis - timeMillis);
+                if (distance < nearestDistance) {
+                    nearest = candidate;
+                    nearestDistance = distance;
+                }
+            }
+            return nearest;
+        }
+
+        /** Word segments may not keep the separators the display text has. */
+        private static String rowKey(String text) {
+            return WordLyricRenderSupport.normalizeLine(text).replaceAll("[\\s\\u3000]+", "");
+        }
+    }
+
+    /**
+     * Adds the restored lines in time order and takes their text back from the neighbour that had
+     * absorbed it as a translation.
+     */
+    private static void insertRestoredLines(WordLyricModel model, ArrayList<WordLine> restoredLines) {
+        if (restoredLines.isEmpty()) {
+            return;
+        }
+        Set<WordLine> restored = Collections.newSetFromMap(new IdentityHashMap<>());
+        restored.addAll(restoredLines);
+        model.lines.addAll(restoredLines);
+        model.lines.sort((left, right) -> Long.compare(left.timeMillis, right.timeMillis));
+        for (int i = 0; i < model.lines.size(); i++) {
+            WordLine line = model.lines.get(i);
+            if (!restored.contains(line)) {
+                continue;
+            }
+            releaseAbsorbedText(model, restored, i, -1);
+            releaseAbsorbedText(model, restored, i, 1);
+        }
+        model.renderableTextIndexBuilt = false;
+    }
+
+    private static void releaseAbsorbedText(
+            WordLyricModel model,
+            Set<WordLine> restored,
+            int restoredIndex,
+            int step) {
+        int index = restoredIndex + step;
+        while (index >= 0 && index < model.lines.size()
+                && restored.contains(model.lines.get(index))) {
+            index += step;
+        }
+        WordLine neighbour = model.lineAt(index);
+        if (neighbour != null
+                && !isEmpty(neighbour.translation)
+                && neighbour.normalizedTranslation().equals(
+                model.lines.get(restoredIndex).normalizedText)) {
+            neighbour.translation = "";
+        }
     }
 
     private static boolean shouldReuseOpeningTitleSlot(
@@ -1032,6 +1178,8 @@ final class NativeLyricModelAssembler {
                 if (i == tags.size() - 1 && tags.size() > 1 && tag.timeMillis > tags.get(0).timeMillis) {
                     explicitEndMillis = tag.timeMillis;
                 }
+                // KRC and QRC time the space between two words as a word of its own.
+                previousSegmentEndedWithSpace |= segmentStartsWithSpace;
                 continue;
             }
 
