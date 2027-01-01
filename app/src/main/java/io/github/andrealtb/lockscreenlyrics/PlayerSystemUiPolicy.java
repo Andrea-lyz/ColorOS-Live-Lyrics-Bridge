@@ -30,6 +30,8 @@ final class PlayerSystemUiPolicy {
     static final String FLAMINGO = "yos.music.player";
     static final String QZ_MUSIC = "love.qz.music";
     static final String PRISM_MUSIC = "com.lg.sllocalmusic";
+    // On ColorOS 17, SystemUI parses Melox's lyricInfo but hides the lock-screen lyric entry.
+    static final String MELOX = "com.melox.player";
     static final String MD3_MUSIC = "com.md3music.md3music";
     // Readify 3.1.0: on-device lyricInfo publication succeeds, but OPlus admission
     // requires the same package-only compatibility as other native publishers.
@@ -57,6 +59,7 @@ final class PlayerSystemUiPolicy {
             FLAMINGO,
             QZ_MUSIC,
             PRISM_MUSIC,
+            MELOX,
             MD3_MUSIC,
             READIFY
     };

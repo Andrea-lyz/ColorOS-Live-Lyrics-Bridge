@@ -106,8 +106,8 @@ For issues, provide sanitized Provider/Bridge logs, the selected package, and re
 complete lyrics, cookies, tokens, or personal media paths.
 
 Bridge provides package-only SystemUI lyric-entrance, media-history, and AOD compatibility for
-Halcyon (`com.ella.music`), Flamingo (`yos.music.player`), QZ Music (`love.qz.music`), and
-PrismMusic (`com.lg.sllocalmusic`). This is not lyric-source admission: each player must still
+Halcyon (`com.ella.music`), Flamingo (`yos.music.player`), QZ Music (`love.qz.music`),
+PrismMusic (`com.lg.sllocalmusic`), and Melox (`com.melox.player`). Each player must still
 publish standard `lyricInfo` from its own MediaSession. Old in-app v4 broadcasts are not accepted,
 and no additional Provider APK is required.
 

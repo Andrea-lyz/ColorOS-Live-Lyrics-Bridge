@@ -25,7 +25,7 @@ public final class PlayerSystemUiPolicyTest {
         Set<String> packages = new HashSet<>(
                 Arrays.asList(PlayerSystemUiPolicy.oplusHistoryPackages()));
 
-        assertEquals(23, packages.size());
+        assertEquals(24, packages.size());
         assertTrue(packages.contains(PlayerSystemUiPolicy.MD3_MUSIC));
         assertTrue(packages.contains(PlayerSystemUiPolicy.CONE_GO));
         for (String packageName : new String[]{
@@ -33,12 +33,19 @@ public final class PlayerSystemUiPolicyTest {
                 PlayerSystemUiPolicy.FLAMINGO,
                 PlayerSystemUiPolicy.QZ_MUSIC,
                 PlayerSystemUiPolicy.PRISM_MUSIC,
+                PlayerSystemUiPolicy.MELOX,
                 PlayerSystemUiPolicy.READIFY
         }) {
             assertTrue(packages.contains(packageName));
             assertFalse(PlayerSystemUiPolicy
                     .supportsFavoriteTranslationOverride(packageName));
         }
+    }
+
+    @Test
+    public void meloxAdmissionMatchesOnlyTheReleasePackage() {
+        assertTrue(PlayerSystemUiPolicy.isHistoryPackage("com.melox.player"));
+        assertFalse(PlayerSystemUiPolicy.isHistoryPackage("com.melox.player.debug"));
     }
 
     @Test
