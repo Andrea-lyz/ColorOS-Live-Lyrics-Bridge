@@ -99,7 +99,7 @@ SystemUI 的外观、AOD 和翻译按钮增强。
 或私人媒体路径。
 
 Bridge 已为 Halcyon（`com.ella.music`）、Flamingo（`yos.music.player`）、QZ Music
-（`love.qz.music`）和 PrismMusic（`com.lg.sllocalmusic`）提供纯包名的 SystemUI 歌词入口、
+（`love.qz.music`）、PrismMusic（`com.lg.sllocalmusic`）和 Melox（`com.melox.player`）提供纯包名的 SystemUI 歌词入口、
 媒体历史与 AOD 兼容。这不是歌词来源白名单：播放器仍必须从自己的 MediaSession 发布
 标准 `lyricInfo`，旧的应用内 v4 广播不会被接收，也不需要额外 Provider APK。
 
